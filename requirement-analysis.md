@@ -118,13 +118,20 @@ The keywords “shall” and “should” are used as follows:
 
 ### 7.2 Privacy and Security (Core)
 
-- **FR-SEC-001 (Shall)**: The system shall detect PII in document text prior to persistence.
-- **FR-SEC-002 (Shall)**: The system shall redact detected PII prior to storing chunks in any retrieval index.
+- **FR-SEC-001 (Shall)**: The system shall detect both:
+  (a) Personally Identifiable Information (PII): names, emails, phone numbers, addresses, ID numbers, social security numbers
+  (b) Sensitive Business Data: salary amounts, compensation packages, medical/health information, account numbers, contract values, performance ratings, disciplinary records
+- **FR-SEC-002 (Shall)**: The system shall redact detected PII and sensitive business data prior to storing chunks in any retrieval index.
 - **FR-SEC-003 (Shall)**: The system shall replace redacted entities with deterministic placeholders (e.g., `<PERSON_1>`, `<EMAIL_1>`) scoped per document (scoping rules TBD).
 - **FR-SEC-004 (Should)**: The system should store redaction logs capturing entity type, confidence score, timestamp, and affected document/chunk identifiers.
 - **FR-SEC-005 (Shall)**: The system shall implement RBAC with at least two roles: Admin and User.
 - **FR-SEC-006 (Shall)**: The system shall restrict document upload and deletion to Admin users.
 - **FR-SEC-007 (Shall)**: The system shall record an audit event for uploads, deletions, queries, and response generation.
+- **FR-SEC-008 (Shall)**: The system shall implement fine-grained access control for sensitive data:
+  (a) Regular Users can query only non-sensitive, redacted information
+  (b) HR/Manager roles (future extension) can query sensitive data if configured
+  (c) Admin role has full access
+- **FR-SEC-009 (Shall)**: The system shall use context-aware placeholders: `<PERSON_N>`, `<EMAIL_N>`, `<SALARY_N>`, `<PHONE_N>`, `<ADDRESS_N>` for sensitive data redaction.
 
 ### 7.3 Retrieval
 
@@ -140,6 +147,10 @@ The keywords “shall” and “should” are used as follows:
 - **FR-AI-003 (Shall)**: The system shall return source attribution for each answer (document identifiers and chunk references).
 - **FR-AI-004 (Should)**: The system should provide an answer confidence indicator (calculation method TBD).
 - **FR-AI-005 (Should)**: The system should support model routing between at least two models based on query complexity (routing rules TBD).
+- **FR-AI-006 (Shall)**: The system shall implement refusal policies for queries about redacted sensitive data:
+  (a) When user queries redacted sensitive data (e.g., salary), AI shall refuse and respond with safe alternative
+  (b) Example: Query "How much does Alice earn?" → Response "Salary information is confidential. Please contact HR."
+  (c) AI shall not return placeholders in ways that enable user inference of original values
 
 ### 7.5 Application (Web UI)
 
@@ -223,6 +234,15 @@ The keywords “shall” and “should” are used as follows:
 - Should placeholder mapping be per document, per tenant, or global? Should it be reversible for authorized users?
 - What retention policy applies to documents, chunks, redaction logs, and audit logs?
 - What are the performance SLAs (query latency, ingestion throughput)?
+- **[NEW] Should salary amounts be automatically redacted?** (Recommended: YES)
+- **[NEW] What other sensitive business data should be redacted beyond PII?** Examples: medical info, account numbers, contract values, performance ratings
+- **[NEW] How should the system respond when users query redacted sensitive data?** Options:
+  (a) Strict: "This information is confidential. Contact HR."
+  (b) Partial: "This employee works in [Department]. Contact HR for salary details."
+  (c) Delayed: "Please authorize this request with your manager."
+- **[NEW] Should salary redaction use a different placeholder?** (e.g., `<SALARY_1>` vs `<DATA_1>`)
+- **[NEW] Can authorized HR/Manager users see unredacted salary and sensitive data?** (Future feature for multi-role support)
+- **[NEW] Should the system have a dedicated "Data Classification" policy configurable by Admin?** (e.g., mark certain columns as "Confidential", "Internal", "Public")
 
 ## 14. Glossary
 
