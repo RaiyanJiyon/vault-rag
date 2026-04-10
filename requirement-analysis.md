@@ -94,6 +94,7 @@ Organizations with large internal document repositories (e.g., 50,000 documents 
 
 - PII detection library/service availability (e.g., Microsoft Presidio).
 - Vector database availability (e.g., ChromaDB or Qdrant).
+- Keyword/full-text search engine availability (Elasticsearch for indexing and BM25-style ranking).
 - LLM runtime availability on controlled infrastructure (e.g., Ollama or vLLM).
 
 ### 6.3 Constraints
@@ -136,8 +137,8 @@ The keywords “shall” and “should” are used as follows:
 ### 7.3 Retrieval
 
 - **FR-RET-001 (Shall)**: The system shall support semantic retrieval via vector search over redacted chunks.
-- **FR-RET-002 (Should)**: The system should support keyword search (BM25 or equivalent) over redacted chunks.
-- **FR-RET-003 (Should)**: The system should support hybrid retrieval by combining semantic and keyword results.
+- **FR-RET-002 (Shall)**: The system shall support keyword search (BM25 or equivalent, via Elasticsearch) over redacted chunks.
+- **FR-RET-003 (Shall)**: The system shall support hybrid retrieval by combining semantic and keyword results with intelligent ranking.
 - **FR-RET-004 (Should)**: The system should support reranking retrieved chunks using a cross-encoder or equivalent reranker.
 
 ### 7.4 AI Inference (RAG)
@@ -204,7 +205,7 @@ The keywords “shall” and “should” are used as follows:
 
 - Relational database (e.g., PostgreSQL) for metadata, users, roles, audit logs
 - Vector database (e.g., ChromaDB/Qdrant) for embeddings and semantic retrieval
-- Optional keyword index (e.g., Elasticsearch or BM25 library)
+- Keyword/full-text search index (Elasticsearch) for keyword-based retrieval and BM25 ranking
 
 ## 10. External Interfaces
 
@@ -264,7 +265,7 @@ User → Web UI
         ↓
   PII Detection/Redaction
         ↓
- Vector DB + (Optional) Keyword Index
+ Vector DB + Elasticsearch (Keyword Index)
         ↓
  Local LLM Runtime
         ↓
