@@ -15,13 +15,13 @@
 
 | Version | Date | Author | Notes |
 |---|---|---|---|
-| 0.1 | 2026-04-09 | (TBD) | Initial draft |
+| 0.1 | 2026-04-09 | Raiyan | Initial draft, security and redaction architecture finalized |
 
 ### Approvals
 
 | Name/Role | Approval Status | Date |
 |---|---|---|
-| (TBD) | Pending | (TBD) |
+| Raiyan Jiyon (Owner/Author) | Approved | 2026-04-10 |
 
 ## 1. Purpose
 
@@ -112,7 +112,7 @@ The keywords “shall” and “should” are used as follows:
 ### 7.1 Ingestion and Preprocessing
 
 - **FR-ING-001 (Shall)**: The system shall allow authenticated Admin users to upload documents in PDF, DOCX, and TXT formats.
-- **FR-ING-002 (Shall)**: The system shall validate file type and enforce a maximum file size limit (value TBD).
+- **FR-ING-002 (Shall)**: The system shall validate file type and enforce a maximum file size limit of 50 MB per document for v0.1 (may be expanded in future releases).
 - **FR-ING-003 (Shall)**: The system shall parse uploaded documents into extractable text.
 - **FR-ING-004 (Shall)**: The system shall chunk parsed text into retrievable segments and preserve chunk metadata (document id, source location such as page/section when available).
 - **FR-ING-005 (Shall)**: The system shall store document-level metadata including upload date/time and optional tags (e.g., department, document type).
@@ -146,7 +146,7 @@ The keywords “shall” and “should” are used as follows:
 - **FR-AI-001 (Shall)**: The system shall run LLM inference on customer-controlled infrastructure.
 - **FR-AI-002 (Shall)**: The system shall implement a RAG pipeline: retrieve relevant chunks, inject them into the prompt, and generate an answer.
 - **FR-AI-003 (Shall)**: The system shall return source attribution for each answer (document identifiers and chunk references).
-- **FR-AI-004 (Should)**: The system should provide an answer confidence indicator (calculation method TBD).
+- **FR-AI-004 (Should)**: The system should provide an answer confidence indicator (e.g., percentage of query terms found in retrieved chunks, normalized to 0-100%).
 - **FR-AI-005 (Should)**: The system should support model routing between at least two models based on query complexity (routing rules TBD).
 - **FR-AI-006 (Shall)**: The system shall implement refusal policies for queries about redacted sensitive data:
   (a) When user queries redacted sensitive data (e.g., salary), AI shall refuse and respond with safe alternative
@@ -173,7 +173,7 @@ The keywords “shall” and “should” are used as follows:
 ### 8.1 Security and Privacy
 
 - **NFR-SEC-001 (Shall)**: The system shall minimize sensitive data exposure by redacting PII before any indexing or retrieval.
-- **NFR-SEC-002 (Shall)**: The system shall encrypt data in transit (TLS) and encrypt sensitive data at rest (mechanism TBD).
+- **NFR-SEC-002 (Shall)**: The system shall encrypt data in transit using TLS 1.3 or newer. At-rest encryption: PostgreSQL pgcrypto for redaction logs; vector DB native encryption if available (Qdrant supports AES-256). TLS client certificate setup deferred to Phase 2 if mutual authentication required.
 - **NFR-SEC-003 (Shall)**: The system shall prevent unauthorized access to documents, chunks, and audit logs based on RBAC.
 - **NFR-SEC-004 (Should)**: The system should implement privacy-preserving response controls (e.g., avoid regenerating sensitive strings, refuse unsafe outputs, or apply additional filtering).
 
@@ -184,13 +184,18 @@ The keywords “shall” and “should” are used as follows:
 
 ### 8.3 Performance and Scalability
 
-- **NFR-PERF-001 (Should)**: The system should support retrieval and response generation suitable for interactive use (latency targets TBD).
-- **NFR-PERF-002 (Should)**: The system should support scaling to tens of thousands of documents (indexing and retrieval constraints TBD).
+- **NFR-PERF-001 (Should)**: The system should support interactive latency targets: semantic retrieval < 500ms, keyword search < 300ms, LLM inference < 2 seconds (end-to-end query to response < 3 seconds for typical queries).
+- **NFR-PERF-002 (Should)**: The system should support scaling to at least 10,000 documents on a single deployed instance. Indexing throughput target: 10 MB/sec (streaming parser). Vector/keyword indexes support this scale with standard 8GB+ storage allocation.
 
 ### 8.4 Reliability and Operability
 
 - **NFR-REL-001 (Should)**: The system should provide health endpoints and basic service readiness checks.
 - **NFR-REL-002 (Should)**: The system should support monitoring of errors and latency.
+
+### 8.5 Deployment and Operational Assumptions
+
+- **NFR-DEP-001 (Shall)**: The system shall be deployable on customer-controlled infrastructure (on-premise, private cloud, or hybrid). No dependency on public cloud services for core functionality.
+- **NFR-DEP-002 (Should)**: The system should provide containerized deployment (Docker Compose or Kubernetes manifests) for portability across environments.
 
 ## 9. Data Requirements
 
@@ -230,31 +235,38 @@ The keywords “shall” and “should” are used as follows:
 
 ## 13. Open Questions
 
-- What is the maximum file size per upload?
-- What entity types are in scope for redaction (names, emails, phone numbers, IDs, addresses, account numbers, etc.)?
-- Should placeholder mapping be per document, per tenant, or global? Should it be reversible for authorized users?
-- What retention policy applies to documents, chunks, redaction logs, and audit logs?
-- What are the performance SLAs (query latency, ingestion throughput)?
-- **[NEW] Should salary amounts be automatically redacted?** (Recommended: YES)
-- **[NEW] What other sensitive business data should be redacted beyond PII?** Examples: medical info, account numbers, contract values, performance ratings
-- **[NEW] How should the system respond when users query redacted sensitive data?** Options:
-  (a) Strict: "This information is confidential. Contact HR."
-  (b) Partial: "This employee works in [Department]. Contact HR for salary details."
-  (c) Delayed: "Please authorize this request with your manager."
-- **[NEW] Should salary redaction use a different placeholder?** (e.g., `<SALARY_1>` vs `<DATA_1>`)
-- **[NEW] Can authorized HR/Manager users see unredacted salary and sensitive data?** (Future feature for multi-role support)
-- **[NEW] Should the system have a dedicated "Data Classification" policy configurable by Admin?** (e.g., mark certain columns as "Confidential", "Internal", "Public")
+### 13.1 Phase 1 (Must Resolve Before Design Phase)
+
+- **Redaction entity scope**: Confirm all sensitive business data types to redact. Current list: name, email, phone, address, ID, SSN, salary, compensation, medical info, account#, contract values, performance ratings, disciplinary records. Any additions?
+- **Response strategy for sensitive queries**: Select one:
+  - (a) **Strict**: "This information is confidential. Contact HR."
+  - (b) **Partial**: "This employee works in [Department]. Contact HR for salary details."
+  - (c) **Delayed**: "Please authorize this request with your manager."
+  Recommended: (a) Strict for v0.1, upgrade to (b) or (c) in Phase 2.
+- **Placeholder scoping**: Per-document (counter resets per upload) or global (consistent across all documents)? Recommended: per-document to minimize cross-document inference risks.
+
+### 13.2 Phase 2 and Beyond (Deferred)
+
+- What retention policy applies to documents, chunks, redaction logs, and audit logs? (Recommend: 3 years documents, 7 years audit logs per GDPR baseline)
+- Should placeholder mapping be reversible for authorized users? (Future Admin audit feature)
+- Can authorized HR/Manager users see unredacted salary and sensitive data? (Future RBAC extension)
+- Should the system have a dedicated "Data Classification" policy (Confidential/Internal/Public)? (Deferred to Phase 2 with simpler v0.1 approach)
+- Model routing rules based on query complexity? (Defer to v0.2, start with single model)
 
 ## 14. Glossary
 
-- PII: Personally Identifiable Information
-- RAG: Retrieval-Augmented Generation
-- LLM: Large Language Model
-- RBAC: Role-Based Access Control
-- BM25: Keyword ranking function commonly used for full-text search
-- SSE: Server-Sent Events
-- OIDC: OpenID Connect
-- TLS: Transport Layer Security
+- **PII (Personally Identifiable Information)**: Data that directly identifies an individual. Includes: names, email addresses, phone numbers, postal addresses, identification numbers (driver license, passport, SSN), date of birth.
+- **Sensitive Business Data**: Information beyond PII that poses competitive, financial, or privacy risk if disclosed. Includes: salary/compensation, medical/health info, account numbers, contract values, performance ratings, disciplinary records. Treated equivalently to PII in redaction policies.
+- **RAG (Retrieval-Augmented Generation)**: Two-step LLM technique: (1) retrieve relevant documents/chunks from a knowledge base, (2) inject those chunks into an LLM prompt to generate a grounded answer. Enables fact-based responses with source attribution.
+- **LLM (Large Language Model)**: Neural network trained on massive text corpora; generates coherent text given a prompt. Subject to hallucinations (confident-sounding but false outputs).
+- **RBAC (Role-Based Access Control)**: Authorization model where users are assigned roles (e.g., Admin, User); system permissions derive from role membership, not individual decisions.
+- **BM25**: Probabilistic keyword ranking function used in full-text search. Scores documents by term frequency (TF) and inverse document frequency (IDF). Example: query "vacation days" ranks documents containing "vacation" higher than those with only "days".
+- **Redaction**: Replacing sensitive text with deterministic placeholders before storage. Example: "Alice earns $85,000" → "<PERSON_1> earns <SALARY_1>". Prevents sensitive data exposure while preserving document context.
+- **Placeholder**: Deterministic marker replacing redacted entities. Format: `<ENTITY_TYPE_N>` (e.g., `<PERSON_1>`, `<SALARY_2>`). Scoped per document (counter resets per upload).
+- **SSE (Server-Sent Events)**: HTTP protocol for real-time server-to-client messaging. Enables streaming LLM responses character-by-character instead of waiting for completion.
+- **OIDC (OpenID Connect)**: OAuth 2.0 extension for authentication. Enables user login via corporate identity provider (Azure AD, Okta, etc.) instead of custom credential management.
+- **TLS (Transport Layer Security)**: Encryption protocol for data in transit (HTTPS). v0.1 uses TLS 1.3 or newer; prevents eavesdropping on network traffic.
+- **Audit Trail / Audit Log**: Immutable record of security-relevant actions (upload, delete, query, response generation). Includes: actor identity, action type, timestamp, affected resources, response metadata. Required for compliance and forensics.
 
 ## Appendix A — High-Level Architecture (Conceptual)
 
@@ -270,4 +282,4 @@ User → Web UI
  Local LLM Runtime
         ↓
 Answer + Sources + Audit Event
-```
+``` 
