@@ -282,4 +282,4 @@ User → Web UI
  Local LLM Runtime
         ↓
 Answer + Sources + Audit Event
-``` 
+```

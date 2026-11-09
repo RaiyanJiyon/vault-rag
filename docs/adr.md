@@ -34,8 +34,8 @@
 
 ## ADR-001 — Backend Framework: FastAPI
 
-**Status**: Accepted  
-**Date**: 2026-11-06  
+**Status**: Accepted
+**Date**: 2026-11-06
 **Deciders**: Raiyan Jiyon
 
 ### Context
@@ -73,8 +73,8 @@ FastAPI uniquely combines native async support (critical for concurrent embeddin
 
 ## ADR-002 — Vector Database: Qdrant
 
-**Status**: Accepted  
-**Date**: 2026-11-06  
+**Status**: Accepted
+**Date**: 2026-11-06
 **Deciders**: Raiyan Jiyon
 
 ### Context
@@ -113,8 +113,8 @@ Qdrant provides the best balance of production-readiness, security (AES-256 encr
 
 ## ADR-003 — Keyword Search Engine: Elasticsearch
 
-**Status**: Accepted  
-**Date**: 2026-11-06  
+**Status**: Accepted
+**Date**: 2026-11-06
 **Deciders**: Raiyan Jiyon
 
 ### Context
@@ -148,8 +148,8 @@ Elasticsearch is the industry-standard choice for BM25 keyword search with a mat
 
 ## ADR-004 — PII Detection Library: Microsoft Presidio
 
-**Status**: Accepted  
-**Date**: 2026-11-06  
+**Status**: Accepted
+**Date**: 2026-11-06
 **Deciders**: Raiyan Jiyon
 
 ### Context
@@ -192,8 +192,8 @@ Presidio is the only enterprise-grade, fully open-source PII detection library t
 
 ## ADR-005 — Local LLM Runtime: Ollama
 
-**Status**: Accepted  
-**Date**: 2026-11-06  
+**Status**: Accepted
+**Date**: 2026-11-06
 **Deciders**: Raiyan Jiyon
 
 ### Context
@@ -236,8 +236,8 @@ v0.1: Ollama → Phase 2: vLLM (OpenAI-compatible API makes migration straightfo
 
 ## ADR-006 — Relational Database: PostgreSQL
 
-**Status**: Accepted  
-**Date**: 2026-11-06  
+**Status**: Accepted
+**Date**: 2026-11-06
 **Deciders**: Raiyan Jiyon
 
 ### Context
@@ -265,8 +265,8 @@ PostgreSQL is the gold standard for ACID-compliant, open-source relational datab
 
 ## ADR-007 — Hybrid Retrieval Fusion: Reciprocal Rank Fusion (RRF)
 
-**Status**: Accepted  
-**Date**: 2026-11-06  
+**Status**: Accepted
+**Date**: 2026-11-06
 **Deciders**: Raiyan Jiyon
 
 ### Context
@@ -301,8 +301,8 @@ RRF is the de facto standard for hybrid search fusion in production RAG systems.
 
 ## ADR-008 — Authentication: JWT with OIDC Migration Path
 
-**Status**: Accepted  
-**Date**: 2026-11-06  
+**Status**: Accepted
+**Date**: 2026-11-06
 **Deciders**: Raiyan Jiyon
 
 ### Context
@@ -326,8 +326,8 @@ JWT is stateless, standard, and straightforward to implement. The OIDC-compatibl
 
 ## ADR-009 — Redaction Placeholder Strategy: Per-Document Counters
 
-**Status**: Accepted  
-**Date**: 2026-11-06  
+**Status**: Accepted
+**Date**: 2026-11-06
 **Deciders**: Raiyan Jiyon
 
 ### Context
@@ -355,8 +355,8 @@ This was identified as an open question in the requirements analysis and resolve
 
 ## ADR-010 — Sensitive Query Response Strategy: Strict Refusal
 
-**Status**: Accepted  
-**Date**: 2026-11-06  
+**Status**: Accepted
+**Date**: 2026-11-06
 **Deciders**: Raiyan Jiyon
 
 ### Context
@@ -387,8 +387,8 @@ Upgrade path: v0.2 may introduce Option b (Partial) with configurable per-role p
 
 ## ADR-011 — Containerization: Docker Compose for v0.1
 
-**Status**: Accepted  
-**Date**: 2026-11-06  
+**Status**: Accepted
+**Date**: 2026-11-06
 **Deciders**: Raiyan Jiyon
 
 ### Context
@@ -412,8 +412,8 @@ Docker Compose is sufficient for the v0.1 scale (single-instance, ≤10,000 docu
 
 ## ADR-012 — Embedding Model: all-MiniLM-L6-v2
 
-**Status**: Accepted  
-**Date**: 2026-11-06  
+**Status**: Accepted
+**Date**: 2026-11-06
 **Deciders**: Raiyan Jiyon
 
 ### Context
