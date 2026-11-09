@@ -9,7 +9,7 @@
 # -----------------------------------------------------------------------------
 .env
 .env.*
-!.env.example          # Allow the example template
+!.env.example
 *.pem
 *.key
 *.crt
@@ -118,11 +118,6 @@ frontend/.tsc-out/
 # -----------------------------------------------------------------------------
 # Docker & Deployment
 # -----------------------------------------------------------------------------
-# Never commit real env files
-deploy/.env
-deploy/.env.*
-!deploy/.env.example
-
 # Local Docker override (developer-specific, not for production)
 docker-compose.override.yml
 
