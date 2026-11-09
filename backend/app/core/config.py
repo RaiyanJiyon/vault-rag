@@ -1,0 +1,32 @@
+from pydantic import SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    app_name: str = "VaultRAG"
+    app_version: str = "0.1.0"
+    app_env: str = "development"
+    log_level: str = "INFO"
+
+    database_url: str
+
+    jwt_secret_key: SecretStr
+    jwt_algorithm: str = "HS256"
+
+    qdrant_host: str = "localhost"
+    qdrant_port: int = 6333
+
+    elasticsearch_url: str = "http://localhost:9200"
+
+    ollama_host: str = "http://localhost:11434"
+
+    max_file_size_bytes: int = 52_428_800
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+
+settings = Settings()
