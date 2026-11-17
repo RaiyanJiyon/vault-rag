@@ -39,3 +39,9 @@ temp/
 # Uploaded documents and sensitive data
 uploads/
 data/
+
+# Test & coverage artifacts
+.coverage
+coverage.xml
+htmlcov/
+.pytest_cache/
