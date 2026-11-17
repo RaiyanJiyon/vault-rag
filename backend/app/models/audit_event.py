@@ -1,9 +1,11 @@
 import uuid
-from datetime import datetime, timezone
-from typing import Any, Optional
+from datetime import UTC, datetime
+from typing import Any
+
 from sqlalchemy import Boolean, DateTime, Index, String, Text
 from sqlalchemy.dialects.postgresql import INET, JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
+
 from app.models.base import Base
 
 
@@ -21,16 +23,16 @@ class AuditEvent(Base):
         primary_key=True,
         default=uuid.uuid4,
     )
-    actor_id: Mapped[Optional[uuid.UUID]] = mapped_column(UUID(as_uuid=True), nullable=True)
-    actor_email: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    actor_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    actor_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
     action_type: Mapped[str] = mapped_column(String(100), nullable=False)
     timestamp: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False
+        DateTime(timezone=True), default=lambda: datetime.now(UTC), nullable=False
     )
-    ip_address: Mapped[Optional[str]] = mapped_column(INET, nullable=True)
-    user_agent: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    ip_address: Mapped[str | None] = mapped_column(INET, nullable=True)
+    user_agent: Mapped[str | None] = mapped_column(Text, nullable=True)
     request_metadata: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, nullable=False)
     response_metadata: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, nullable=False)
     source_refs: Mapped[list[Any]] = mapped_column(JSONB, default=list, nullable=False)
     success: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
-    error_detail: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    error_detail: Mapped[str | None] = mapped_column(Text, nullable=True)

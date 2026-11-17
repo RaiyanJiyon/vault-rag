@@ -1,10 +1,11 @@
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Optional
+
 from sqlalchemy import DateTime, ForeignKey, Index, Integer, Numeric, String
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
+
 from app.models.base import Base
 
 
@@ -26,7 +27,7 @@ class RedactionLog(Base):
         ForeignKey("documents.id", ondelete="CASCADE"),
         nullable=False,
     )
-    chunk_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+    chunk_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("chunks.id", ondelete="SET NULL"),
         nullable=True,
@@ -34,8 +35,8 @@ class RedactionLog(Base):
     entity_type: Mapped[str] = mapped_column(String(100), nullable=False)
     placeholder: Mapped[str] = mapped_column(String(100), nullable=False)
     confidence_score: Mapped[Decimal] = mapped_column(Numeric(5, 4), nullable=False)
-    start_char: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
-    end_char: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    start_char: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    end_char: Mapped[int | None] = mapped_column(Integer, nullable=True)
     detected_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False
+        DateTime(timezone=True), default=lambda: datetime.now(UTC), nullable=False
     )
