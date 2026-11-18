@@ -8,7 +8,7 @@ from app.core.config import settings
 
 # Password hashing configuration.
 pwd_context = CryptContext(
-    schemas=["bcrypt"],  # Use bcrypt for hashing passwords
+    schemes=["bcrypt"],  # Use bcrypt for hashing passwords
     deprecated="auto",  # Automatically handle deprecated hashing algorithms
 )
 
