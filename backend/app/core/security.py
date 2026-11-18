@@ -40,6 +40,37 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
     return pwd_context.verify(plain_password, hashed_password)
 
 
+def _create_token(
+    data: dict[str, Any],
+    token_type: str,
+    expires_delta: timedelta,
+) -> str:
+    """
+    Create a JWT token (access or refresh).
+
+    Args:
+        data (dict[str, Any]): The data to encode in the token.
+        token_type (str): The type of token ("access" or "refresh").
+        expires_delta (timedelta): The expiration time for the token.
+    """
+    now = datetime.now(UTC)
+    payload = data.copy()
+
+    payload.update(
+        {
+            "iat": now,
+            "exp": now + expires_delta,
+            "type": token_type,
+        }
+    )
+
+    return jwt.encode(
+        payload,
+        settings.jwt_secret_key.get_secret_value(),
+        algorithm=settings.jwt_algorithm,
+    )
+
+
 def create_access_token(data: dict[str, Any], expires_delta: timedelta | None = None) -> str:
     """
     Create a JWT access token.
@@ -51,24 +82,31 @@ def create_access_token(data: dict[str, Any], expires_delta: timedelta | None = 
     Returns:
         str: The encoded JWT access token.
     """
-    to_encode = data.copy()
-
-    expire = datetime.now(UTC) + (expires_delta or timedelta(minutes=1440))
-
-    to_encode.update(
-        {
-            "iat": datetime.now(UTC),
-            "exp": expire,
-            "type": "access",
-        }
+    return _create_token(
+        data=data,
+        token_type="access",
+        expires_delta=expires_delta or timedelta(minutes=1440),
     )
 
-    secret_key = settings.jwt_secret_key.get_secret_value()
 
-    return jwt.encode(
-        to_encode,
-        secret_key,
-        algorithm=settings.jwt_algorithm,
+def create_refresh_token(
+    data: dict[str, Any],
+    expires_delta: timedelta | None = None,
+) -> str:
+    """
+    Create a JWT refresh token.
+
+    Args:
+        data (dict[str, Any]): The data to encode in the token.
+        expires_delta (timedelta | None): Optional expiration time for the token.
+
+    Returns:
+        str: The encoded JWT refresh token.
+    """
+    return _create_token(
+        data=data,
+        token_type="refresh",
+        expires_delta=expires_delta or timedelta(days=7),
     )
 
 
