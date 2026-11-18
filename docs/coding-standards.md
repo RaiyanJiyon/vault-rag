@@ -120,12 +120,11 @@ ignore_missing_imports = true
 async def get_document(
     document_id: UUID,
     db: AsyncSession = Depends(get_db),
-) -> DocumentResponse:
-    ...
+) -> DocumentResponse: ...
+
 
 # ❌ Wrong — no annotations
-async def get_document(document_id, db):
-    ...
+async def get_document(document_id, db): ...
 ```
 
 - Use `Optional[X]` or `X | None` (prefer `X | None` for Python 3.10+).
@@ -228,7 +227,9 @@ except:
 
 ```python
 # ✅ Secure logging
-logger.info("Processing document", document_id=str(document.id), chunk_count=len(chunks))
+logger.info(
+    "Processing document", document_id=str(document.id), chunk_count=len(chunks)
+)
 
 # ❌ Insecure — logs raw text that may contain PII
 logger.info("Processing chunk", text=chunk.raw_text)
@@ -244,11 +245,12 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
     async with async_session() as session:
         yield session
 
+
 async def get_current_user(
     token: str = Depends(oauth2_scheme),
     db: AsyncSession = Depends(get_db),
-) -> User:
-    ...
+) -> User: ...
+
 
 async def require_admin(
     current_user: User = Depends(get_current_user),
@@ -271,6 +273,7 @@ class Settings(BaseSettings):
     max_file_size_bytes: int = 52_428_800  # 50 MB
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
+
 
 settings = Settings()
 ```
@@ -492,11 +495,14 @@ def test_rrf_fusion_combines_ranked_lists_correctly(): ...
 #### Redaction Tests (Critical)
 
 ```python
-@pytest.mark.parametrize("text,expected_placeholder", [
-    ("Alice earns $85,000", "<SALARY_1>"),
-    ("Contact bob@example.com", "<EMAIL_1>"),
-    ("Call John at 555-123-4567", "<PHONE_1>"),
-])
+@pytest.mark.parametrize(
+    "text,expected_placeholder",
+    [
+        ("Alice earns $85,000", "<SALARY_1>"),
+        ("Contact bob@example.com", "<EMAIL_1>"),
+        ("Call John at 555-123-4567", "<PHONE_1>"),
+    ],
+)
 def test_redact_entity_produces_correct_placeholder(text, expected_placeholder):
     result = redact_text(text)
     assert expected_placeholder in result.redacted_text
@@ -513,6 +519,7 @@ async def test_user_cannot_upload_document(client: AsyncClient, user_token: str)
     )
     assert response.status_code == 403
 
+
 async def test_admin_can_upload_document(client: AsyncClient, admin_token: str):
     response = await client.post(...)
     assert response.status_code == 201
@@ -527,7 +534,7 @@ async def test_no_pii_stored_in_elasticsearch_after_ingestion(
 ):
     results = await es_client.search(
         index="vaultrag_chunks",
-        body={"query": {"match": {"text_redacted": "alice@company.com"}}}
+        body={"query": {"match": {"text_redacted": "alice@company.com"}}},
     )
     assert results["hits"]["total"]["value"] == 0
 ```
@@ -615,6 +622,7 @@ Install: `pre-commit install` (run once after cloning).
 # ✅ Correct — fails at startup if secret missing
 class Settings(BaseSettings):
     jwt_secret_key: SecretStr  # No default — required
+
 
 # ❌ Wrong — insecure default
 class Settings(BaseSettings):

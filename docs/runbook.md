@@ -673,10 +673,10 @@ curl -s http://localhost:11434/api/ps | python3 -m json.tool
 # app/core/database.py — tune for your workload
 engine = create_async_engine(
     settings.database_url,
-    pool_size=10,          # Base connections
-    max_overflow=20,       # Additional connections under load
-    pool_pre_ping=True,    # Verify connections before use
-    pool_recycle=3600,     # Recycle connections after 1 hour
+    pool_size=10,  # Base connections
+    max_overflow=20,  # Additional connections under load
+    pool_pre_ping=True,  # Verify connections before use
+    pool_recycle=3600,  # Recycle connections after 1 hour
 )
 ```
 

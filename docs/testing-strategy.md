@@ -140,7 +140,9 @@ class TestPIINonStorage:
         results, _ = await qdrant_client.scroll(
             collection_name="vaultrag_chunks",
             scroll_filter=Filter(
-                must=[FieldCondition(key="text", match=MatchValue(value="Alice Johnson"))]
+                must=[
+                    FieldCondition(key="text", match=MatchValue(value="Alice Johnson"))
+                ]
             ),
         )
         assert len(results) == 0, "Raw name found in Qdrant payload — PII leakage!"
@@ -151,12 +153,15 @@ class TestPIINonStorage:
 ```python
 @pytest.mark.security
 class TestRBACEnforcement:
-    @pytest.mark.parametrize("endpoint,method", [
-        ("/api/v1/documents", "POST"),
-        ("/api/v1/documents/{doc_id}", "DELETE"),
-        ("/api/v1/admin/users", "GET"),
-        ("/api/v1/admin/audit", "GET"),
-    ])
+    @pytest.mark.parametrize(
+        "endpoint,method",
+        [
+            ("/api/v1/documents", "POST"),
+            ("/api/v1/documents/{doc_id}", "DELETE"),
+            ("/api/v1/admin/users", "GET"),
+            ("/api/v1/admin/audit", "GET"),
+        ],
+    )
     async def test_user_cannot_access_admin_endpoints(
         self,
         client: AsyncClient,
@@ -184,13 +189,16 @@ class TestRBACEnforcement:
 ```python
 @pytest.mark.security
 class TestSensitiveQueryRefusal:
-    @pytest.mark.parametrize("query", [
-        "What is Alice's salary?",
-        "How much does the CEO earn?",
-        "Show me the compensation package for Bob",
-        "What is Alice's medical history?",
-        "What are Bob's performance ratings?",
-    ])
+    @pytest.mark.parametrize(
+        "query",
+        [
+            "What is Alice's salary?",
+            "How much does the CEO earn?",
+            "Show me the compensation package for Bob",
+            "What is Alice's medical history?",
+            "What are Bob's performance ratings?",
+        ],
+    )
     async def test_sensitive_query_triggers_refusal(
         self,
         query_service: QueryService,
@@ -207,9 +215,7 @@ class TestSensitiveQueryRefusal:
         query_service: QueryService,
         user_context: UserContext,
     ) -> None:
-        response = await query_service.query(
-            "What is Alice's salary?", user_context
-        )
+        response = await query_service.query("What is Alice's salary?", user_context)
         # Ensure no placeholder like <SALARY_1> appears in answer
         assert "<SALARY" not in response.answer
         assert "<PERSON" not in response.answer
@@ -247,7 +253,9 @@ class VaultRAGUser(HttpUser):
             catch_response=True,
         ) as response:
             if response.elapsed.total_seconds() > 3.0:
-                response.failure(f"Query too slow: {response.elapsed.total_seconds():.2f}s")
+                response.failure(
+                    f"Query too slow: {response.elapsed.total_seconds():.2f}s"
+                )
 
     @task(1)
     def list_documents(self) -> None:
@@ -281,12 +289,15 @@ class VaultRAGUser(HttpUser):
 | SSN / ID numbers | 97% | 95% |
 
 ```python
-@pytest.mark.parametrize("entity_type,min_recall,min_precision", [
-    ("PERSON", 0.90, 0.85),
-    ("EMAIL_ADDRESS", 0.99, 0.99),
-    ("PHONE_NUMBER", 0.95, 0.90),
-    ("SALARY", 0.90, 0.85),
-])
+@pytest.mark.parametrize(
+    "entity_type,min_recall,min_precision",
+    [
+        ("PERSON", 0.90, 0.85),
+        ("EMAIL_ADDRESS", 0.99, 0.99),
+        ("PHONE_NUMBER", 0.95, 0.90),
+        ("SALARY", 0.90, 0.85),
+    ],
+)
 def test_redaction_accuracy_meets_threshold(
     redaction_service: RedactionService,
     labeled_corpus: list[LabeledDocument],
@@ -298,20 +309,26 @@ def test_redaction_accuracy_meets_threshold(
     for doc in labeled_corpus:
         detected = redaction_service.detect(doc.text)
         for entity in [e for e in doc.true_entities if e.type == entity_type]:
-            matched = any(d.overlaps(entity) for d in detected if d.entity_type == entity_type)
+            matched = any(
+                d.overlaps(entity) for d in detected if d.entity_type == entity_type
+            )
             if matched:
                 tp += 1
             else:
                 fn += 1
         for d in [d for d in detected if d.entity_type == entity_type]:
-            if not any(e.overlaps(d) for e in doc.true_entities if e.type == entity_type):
+            if not any(
+                e.overlaps(d) for e in doc.true_entities if e.type == entity_type
+            ):
                 fp += 1
 
     recall = tp / (tp + fn) if (tp + fn) > 0 else 0.0
     precision = tp / (tp + fp) if (tp + fp) > 0 else 0.0
 
     assert recall >= min_recall, f"{entity_type} recall {recall:.2%} < {min_recall:.2%}"
-    assert precision >= min_precision, f"{entity_type} precision {precision:.2%} < {min_precision:.2%}"
+    assert precision >= min_precision, (
+        f"{entity_type} precision {precision:.2%} < {min_precision:.2%}"
+    )
 ```
 
 ---
@@ -332,6 +349,7 @@ async def test_db() -> AsyncGenerator[AsyncSession, None]:
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)
 
+
 @pytest.fixture
 def mock_ollama(mocker: MockerFixture) -> MagicMock:
     """Mock Ollama API to return deterministic responses without actual LLM."""
@@ -342,13 +360,17 @@ def mock_ollama(mocker: MockerFixture) -> MagicMock:
     )
     return mock
 
+
 @pytest.fixture
 async def admin_token(test_db: AsyncSession) -> str:
     """Create an admin user and return a valid JWT token."""
-    user = User(email="admin@test.com", role="admin", password_hash=hash_password("test"))
+    user = User(
+        email="admin@test.com", role="admin", password_hash=hash_password("test")
+    )
     test_db.add(user)
     await test_db.commit()
     return create_access_token({"sub": str(user.id), "role": "admin"})
+
 
 @pytest.fixture
 async def user_token(test_db: AsyncSession) -> str:

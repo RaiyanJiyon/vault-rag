@@ -300,7 +300,7 @@ Each point in Qdrant represents one chunk:
 client.create_payload_index(
     collection_name="vaultrag_chunks",
     field_name="document_id",
-    field_schema=PayloadSchemaType.KEYWORD
+    field_schema=PayloadSchemaType.KEYWORD,
 )
 ```
 
