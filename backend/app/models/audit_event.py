@@ -23,9 +23,7 @@ class AuditEvent(Base):
         primary_key=True,
         default=uuid.uuid4,
     )
-    actor_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), nullable=True
-    )
+    actor_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     actor_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
     action_type: Mapped[str] = mapped_column(String(100), nullable=False)
     timestamp: Mapped[datetime] = mapped_column(
@@ -33,12 +31,8 @@ class AuditEvent(Base):
     )
     ip_address: Mapped[str | None] = mapped_column(INET, nullable=True)
     user_agent: Mapped[str | None] = mapped_column(Text, nullable=True)
-    request_metadata: Mapped[dict[str, Any]] = mapped_column(
-        JSONB, default=dict, nullable=False
-    )
-    response_metadata: Mapped[dict[str, Any]] = mapped_column(
-        JSONB, default=dict, nullable=False
-    )
+    request_metadata: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, nullable=False)
+    response_metadata: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, nullable=False)
     source_refs: Mapped[list[Any]] = mapped_column(JSONB, default=list, nullable=False)
     success: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     error_detail: Mapped[str | None] = mapped_column(Text, nullable=True)

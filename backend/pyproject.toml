@@ -30,7 +30,6 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
-    "black>=26.10.1",
     "httpx2>=2.16.0",
     "mypy>=2.4.1",
     "pre-commit>=4.7.0",
@@ -67,3 +66,6 @@ exclude_lines = [
     "if __name__ == .__main__.:",
     "if TYPE_CHECKING:",
 ]
+
+[tool.ruff]
+line-length = 100

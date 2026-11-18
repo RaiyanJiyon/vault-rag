@@ -90,16 +90,11 @@ vault-rag-core/
 
 | Tool | Purpose | Configuration |
 |---|---|---|
-| **Black** | Code formatter (non-negotiable) | `line-length = 100` |
-| **Ruff** | Linter (replaces flake8, isort, pydocstyle) | See `pyproject.toml` |
+| **Ruff** | Linter & Formatter | `line-length = 100` |
 | **mypy** | Static type checker | `strict = true` |
 
 ```toml
 # pyproject.toml excerpt
-[tool.black]
-line-length = 100
-target-version = ["py311"]
-
 [tool.ruff]
 line-length = 100
 select = ["E", "F", "I", "N", "UP", "S", "B", "ANN", "PL"]
@@ -586,17 +581,12 @@ repos:
       - id: detect-private-key          # Block accidental key commits
       - id: check-merge-conflict
 
-  - repo: https://github.com/psf/black
-    rev: 24.4.2
-    hooks:
-      - id: black
-        args: [--line-length=100]
-
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.4.9
+    rev: v0.14.0
     hooks:
       - id: ruff
         args: [--fix]
+      - id: ruff-format
 
   - repo: https://github.com/pre-commit/mirrors-mypy
     rev: v1.10.0

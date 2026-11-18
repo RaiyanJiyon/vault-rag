@@ -415,7 +415,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v2
       - run: uv run ruff check backend/
-      - run: uv run black --check backend/
+      - run: uv run ruff format --check backend/
       - run: uv run mypy backend/app/
 
   unit-tests:
