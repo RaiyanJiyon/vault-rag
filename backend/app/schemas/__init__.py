@@ -4,6 +4,12 @@ from app.schemas.document import (
     DocumentResponse,
     DocumentUploadResponse,
 )
+from app.schemas.user import (
+    UserCreate,
+    UserDetailResponse,
+    UserListResponse,
+    UserUpdate,
+)
 
 __all__ = [
     "LoginRequest",
@@ -12,4 +18,8 @@ __all__ = [
     "DocumentResponse",
     "DocumentUploadResponse",
     "DocumentListResponse",
+    "UserCreate",
+    "UserUpdate",
+    "UserDetailResponse",
+    "UserListResponse",
 ]
