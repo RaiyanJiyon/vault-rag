@@ -95,7 +95,7 @@ async def validate_uploaded_file(file: UploadFile) -> ValidatedFile:
 
     if total_size > settings.max_file_size_bytes:
         raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
             detail=(f"File size ({total_size} bytes) exceeds maximum limit ({settings.max_file_size_bytes} bytes)"),
         )
 

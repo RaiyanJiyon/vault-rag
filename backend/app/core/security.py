@@ -1,16 +1,10 @@
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import bcrypt
 from jose import JWTError, jwt
-from passlib.context import CryptContext
 
 from app.core.config import settings
-
-# Password hashing configuration.
-pwd_context = CryptContext(
-    schemes=["bcrypt"],  # Use bcrypt for hashing passwords
-    deprecated="auto",  # Automatically handle deprecated hashing algorithms
-)
 
 
 def hash_password(password: str) -> str:
@@ -23,7 +17,9 @@ def hash_password(password: str) -> str:
     Returns:
         str: The hashed password.
     """
-    return pwd_context.hash(password)
+    pwd_bytes = password.encode("utf-8")  # Convert the password to bytes
+    salt = bcrypt.gensalt()  # Generate a random salt
+    return bcrypt.hashpw(pwd_bytes, salt).decode("utf-8")  # Hash the password and return as string
 
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
@@ -37,7 +33,9 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
     Returns:
         bool: True if the passwords match, False otherwise.
     """
-    return pwd_context.verify(plain_password, hashed_password)
+    pwd_bytes = plain_password.encode("utf-8")
+    hash_bytes = hashed_password.encode("utf-8")
+    return bcrypt.checkpw(pwd_bytes, hash_bytes)
 
 
 def _create_token(
