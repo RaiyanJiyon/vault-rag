@@ -1,5 +1,6 @@
 from fastapi import FastAPI
 
+from app.api.v1.admin import router as admin_router
 from app.api.v1.endpoints.auth import router as auth_router
 from app.core.config import settings
 
@@ -14,6 +15,11 @@ app.include_router(
     auth_router,
     prefix="/api/v1/auth",
     tags=["Authentication"],
+)
+app.include_router(
+    admin_router,
+    prefix="/api/v1/admin",
+    tags=["Admin"],
 )
 
 
