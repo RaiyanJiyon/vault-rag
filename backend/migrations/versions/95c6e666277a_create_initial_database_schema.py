@@ -82,9 +82,7 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id"),
     )
     op.create_index("idx_documents_status", "documents", ["status"], unique=False)
-    op.create_index(
-        "idx_documents_tags", "documents", ["tags"], unique=False, postgresql_using="gin"
-    )
+    op.create_index("idx_documents_tags", "documents", ["tags"], unique=False, postgresql_using="gin")
     op.create_index("idx_documents_upload_ts", "documents", ["upload_ts"], unique=False)
     op.create_index("idx_documents_uploader", "documents", ["uploader_id"], unique=False)
     op.create_table(

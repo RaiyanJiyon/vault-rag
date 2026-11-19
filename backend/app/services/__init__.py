@@ -1,3 +1,10 @@
 from app.services.audit import AuditAction, AuditEventData, record_audit_event
+from app.services.validation import ValidatedFile, validate_uploaded_file
 
-__all__ = ["AuditAction", "AuditEventData", "record_audit_event"]
+__all__ = [
+    "AuditAction",
+    "AuditEventData",
+    "record_audit_event",
+    "ValidatedFile",
+    "validate_uploaded_file",
+]
