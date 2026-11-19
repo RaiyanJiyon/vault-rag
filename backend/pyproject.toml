@@ -70,6 +70,17 @@ exclude_lines = [
 [tool.ruff]
 line-length = 100
 
+[tool.ruff.lint]
+select = ["E", "F", "I", "N", "UP", "B", "PL"]
+ignore = [
+    "PLR2004",  # magic value comparisons – fine in tests (e.g. == 200)
+    "B904",     # raise-without-from – acceptable in FastAPI credential flows
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = ["S101"]  # assert is expected in pytest tests
+"migrations/**/*.py" = ["I001", "UP"]  # alembic auto-generated files
+
 [tool.mypy]
 python_version = "3.11"
 ignore_missing_imports = true

@@ -51,7 +51,7 @@ async def get_current_user(
     try:
         user_id = uuid.UUID(subject)
     except ValueError:
-        raise credentials_exception
+        raise credentials_exception from None
 
     result = await db.execute(select(User).where(User.id == user_id))
     user = result.scalar_one_or_none()
