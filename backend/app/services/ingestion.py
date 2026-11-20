@@ -5,6 +5,7 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.database import AsyncSessionLocal
 from app.models.chunk import Chunk
 from app.models.document import Document
 from app.services.chunking import chunk_segments
@@ -111,3 +112,12 @@ async def ingest_document(
             await db.commit()
 
         raise
+
+
+async def run_ingestion_background(document_id: uuid.UUID) -> None:
+    """Background task wrapper that executes ingestion within a dedicated database session."""
+    async with AsyncSessionLocal() as session:
+        try:
+            await ingest_document(document_id=document_id, db=session)
+        except Exception:
+            logger.exception("Background ingestion failed for document %s", document_id)

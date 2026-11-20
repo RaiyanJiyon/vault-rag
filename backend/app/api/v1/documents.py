@@ -7,6 +7,7 @@ from typing import Annotated, Any
 
 from fastapi import (
     APIRouter,
+    BackgroundTasks,
     Depends,
     File,
     Form,
@@ -30,11 +31,18 @@ from app.schemas.document import (
     DocumentUploadResponse,
 )
 from app.services.audit import AuditAction, AuditEventData, record_audit_event
+from app.services.ingestion import run_ingestion_background
 from app.services.validation import validate_uploaded_file
 
 router = APIRouter()
 
 UPLOAD_DIR = Path("uploads")
+
+
+@dataclass(slots=True)
+class DocumentUploadForm:
+    file: Annotated[UploadFile, File(description="PDF, DOCX, or TXT file (max 50MB)")]
+    tags: Annotated[str | None, Form(description='JSON string of tags, e.g. {"department": "HR"}')] = None
 
 
 @router.post(
@@ -47,14 +55,17 @@ async def upload_document(
     request: Request,
     current_user: AdminUser,
     db: Annotated[AsyncSession, Depends(get_db)],
-    file: Annotated[UploadFile, File(description="PDF, DOCX, or TXT file (max 50MB)")],
-    tags: Annotated[str | None, Form(description='JSON string of tags, e.g. {"department": "HR"}')] = None,
+    upload_data: Annotated[DocumentUploadForm, Depends()],
+    background_tasks: BackgroundTasks,
 ) -> DocumentUploadResponse:
     """Validate and upload a document for ingestion."""
-    # Validate file (type, MIME, magic bytes, size)
+    file = upload_data.file
+    tags = upload_data.tags
+
+    # 1. Validate file (type, MIME, magic bytes, size)
     validated = await validate_uploaded_file(file)
 
-    # Parse optional tags JSON
+    # 2. Parse optional tags JSON
     parsed_tags: dict[str, Any] = {}
     if tags:
         try:
@@ -67,7 +78,7 @@ async def upload_document(
                 detail=f"Invalid JSON for tags: {err}",
             ) from err
 
-    # Save file to disk
+    # 3. Save file to disk
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     doc_id = uuid.uuid4()
     stored_filename = f"{doc_id}_{validated.filename}"
@@ -76,7 +87,7 @@ async def upload_document(
     content = await file.read()
     file_path.write_bytes(content)
 
-    # Create database record
+    # 4. Create database record
     document = Document(
         id=doc_id,
         filename=stored_filename,
@@ -89,7 +100,7 @@ async def upload_document(
     )
     db.add(document)
 
-    # Record audit event
+    # 5. Record audit event
     await record_audit_event(
         db=db,
         event_data=AuditEventData(
@@ -110,6 +121,9 @@ async def upload_document(
 
     await db.commit()
     await db.refresh(document)
+
+    # 6. Schedule async ingestion background pipeline
+    background_tasks.add_task(run_ingestion_background, doc_id)
 
     return DocumentUploadResponse.model_validate(document)
 
