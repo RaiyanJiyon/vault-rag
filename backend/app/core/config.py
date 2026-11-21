@@ -15,6 +15,8 @@ class Settings(BaseSettings):
     jwt_secret_key: SecretStr
     jwt_algorithm: str = "HS256"
 
+    redaction_confidence_threshold: float = 0.80
+
     qdrant_host: str = "localhost"
     qdrant_port: int = 6333
 
