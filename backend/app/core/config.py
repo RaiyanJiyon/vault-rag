@@ -25,6 +25,7 @@ class Settings(BaseSettings):
     embedding_dim: int = 384
 
     elasticsearch_url: str = "http://localhost:9200"
+    elasticsearch_index: str = "vaultrag_chunks"
 
     ollama_host: str = "http://localhost:11434"
 

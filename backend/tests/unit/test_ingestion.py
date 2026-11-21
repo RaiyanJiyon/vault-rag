@@ -32,6 +32,7 @@ async def test_ingest_document_success(tmp_path: Path, monkeypatch: pytest.Monke
     mock_db.execute.return_value = mock_result
 
     monkeypatch.setattr("app.services.ingestion.qdrant_service.upsert_chunks", AsyncMock())
+    monkeypatch.setattr("app.services.ingestion.elasticsearch_service.index_chunks", AsyncMock())
     monkeypatch.setattr("app.services.ingestion.embedding_service.embed_texts", lambda texts: [[0.1] * 384 for _ in texts])
 
     result_doc = await ingest_document(

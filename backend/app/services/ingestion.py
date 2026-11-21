@@ -11,7 +11,7 @@ from app.models.document import Document
 from app.models.redaction_log import RedactionLog
 from app.services.chunking import ChunkData, chunk_segments
 from app.services.extractors import get_extractor
-from app.services.indexing import embedding_service, qdrant_service
+from app.services.indexing import elasticsearch_service, embedding_service, qdrant_service
 from app.services.redaction import DocumentRedactionContext, redaction_engine
 
 logger = logging.getLogger(__name__)
@@ -104,6 +104,7 @@ async def _index_chunks(chunks: list[Chunk]) -> None:
     texts = [chunk.text_redacted for chunk in chunks]
     vectors = embedding_service.embed_texts(texts)
     await qdrant_service.upsert_chunks(chunks=chunks, vectors=vectors)
+    await elasticsearch_service.index_chunks(chunks=chunks)
     for chunk in chunks:
         chunk.embedding_id = str(chunk.id)
 

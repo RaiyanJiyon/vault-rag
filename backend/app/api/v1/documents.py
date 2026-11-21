@@ -32,7 +32,7 @@ from app.schemas.document import (
     DocumentUploadResponse,
 )
 from app.services.audit import AuditAction, AuditEventData, record_audit_event
-from app.services.indexing import qdrant_service
+from app.services.indexing import elasticsearch_service, qdrant_service
 from app.services.ingestion import run_ingestion_background
 from app.services.validation import validate_uploaded_file
 
@@ -251,6 +251,12 @@ async def delete_document(
         await qdrant_service.delete_document_chunks(document_id)
     except Exception as err:
         logger.warning("Failed to delete Qdrant points for document %s: %s", document_id, err)
+
+    # Remove BM25 records from Elasticsearch
+    try:
+        await elasticsearch_service.delete_document_chunks(document_id)
+    except Exception as err:
+        logger.warning("Failed to delete Elasticsearch records for document %s: %s", document_id, err)
 
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
