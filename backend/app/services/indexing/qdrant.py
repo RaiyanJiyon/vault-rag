@@ -25,7 +25,7 @@ class QdrantService:
         self.port = port
         self.collection_name = collection_name
         self.vector_dim = vector_dim
-        self.client = AsyncQdrantClient(host=self.host, port=self.port)
+        self.client = AsyncQdrantClient(host=self.host, port=self.port, check_compatibility=False)
 
     async def ensure_collection_exists(self) -> None:
         """Create the Qdrant collection if it does not already exist."""

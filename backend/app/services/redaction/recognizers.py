@@ -75,9 +75,25 @@ account_recognizer = PatternRecognizer(
     name="AccountNumberRecognizer",
 )
 
+# 5. High-Confidence Phone Number Recognizer (exceeds default 0.80 threshold)
+PHONE_PATTERNS = [
+    Pattern(
+        name="standard_phone_format",
+        regex=r"(?:\+?1[-.\s]?)?\(?[0-9]{3}\)?[-.\s]?[0-9]{3}[-.\s]?[0-9]{4}\b",
+        score=0.85,
+    )
+]
+
+phone_recognizer = PatternRecognizer(
+    supported_entity="PHONE_NUMBER",
+    patterns=PHONE_PATTERNS,
+    name="HighConfidencePhoneRecognizer",
+)
+
 CUSTOM_RECOGNIZERS = [
     salary_recognizer,
     contract_recognizer,
     performance_recognizer,
     account_recognizer,
+    phone_recognizer,
 ]
