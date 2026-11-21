@@ -1,5 +1,6 @@
 import json
 import uuid
+from asyncio.log import logger
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -31,6 +32,7 @@ from app.schemas.document import (
     DocumentUploadResponse,
 )
 from app.services.audit import AuditAction, AuditEventData, record_audit_event
+from app.services.indexing import qdrant_service
 from app.services.ingestion import run_ingestion_background
 from app.services.validation import validate_uploaded_file
 
@@ -243,6 +245,12 @@ async def delete_document(
         ),
         request=request,
     )
+
+    # Remove vector points from Qdrant
+    try:
+        await qdrant_service.delete_document_chunks(document_id)
+    except Exception as err:
+        logger.warning("Failed to delete Qdrant points for document %s: %s", document_id, err)
 
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

@@ -19,6 +19,10 @@ class Settings(BaseSettings):
 
     qdrant_host: str = "localhost"
     qdrant_port: int = 6333
+    qdrant_collection: str = "vaultrag_chunks"
+
+    embedding_model: str = "all-MiniLM-L6-v2"
+    embedding_dim: int = 384
 
     elasticsearch_url: str = "http://localhost:9200"
 

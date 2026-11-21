@@ -9,7 +9,7 @@ from app.services.ingestion import ingest_document
 
 
 @pytest.mark.asyncio
-async def test_ingest_document_success(tmp_path: Path) -> None:
+async def test_ingest_document_success(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     file_path = tmp_path / "doc_1.txt"
     file_path.write_text("VaultRAG secure document text ingestion test content.", encoding="utf-8")
 
@@ -30,6 +30,9 @@ async def test_ingest_document_success(tmp_path: Path) -> None:
     mock_result = MagicMock()
     mock_result.scalar_one_or_none.return_value = doc
     mock_db.execute.return_value = mock_result
+
+    monkeypatch.setattr("app.services.ingestion.qdrant_service.upsert_chunks", AsyncMock())
+    monkeypatch.setattr("app.services.ingestion.embedding_service.embed_texts", lambda texts: [[0.1] * 384 for _ in texts])
 
     result_doc = await ingest_document(
         document_id=doc.id,
