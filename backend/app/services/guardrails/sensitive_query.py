@@ -8,14 +8,14 @@ REFUSAL_REASON_SENSITIVE = "SENSITIVE_DATA_QUERY"
 SENSITIVE_QUERY_PATTERNS: list[re.Pattern[str]] = [
     # 1. Salary, compensation, earnings, bonuses
     re.compile(r"(?i)\b(?:how\s+much\s+(?:does|do|is|did)|what\s+is\s+(?:the\s+)?(?:salary|compensation|pay|bonus|package|earning))\b"),
-    re.compile(r"(?i)\b(?:salary|compensation|earns?|earned|earning|wages?|base\s+pay|annual\s+pay|hourly\s+rate|bonus(?:es)?|paycheck)\b"),
+    re.compile(r"(?i)\b(?:salary|salaries|compensation|earns?|earned|earning|wages?|base\s+pay|annual\s+pay|hourly\s+rate|bonus(?:es)?|paycheck)\b"),
     # 2. Performance ratings, scores, appraisals
-    re.compile(r"(?i)\b(?:performance\s+(?:rating|review|score|appraisal|evaluation)|ratings?\s+for|appraisals?\s+for)\b"),
+    re.compile(r"(?i)\b(?:performance\s+(?:ratings?|reviews?|scores?|appraisals?|evaluations?)|appraisals?|evaluations?\s+for|ratings?\s+for)\b"),
     re.compile(r"(?i)\b(?:exceeds\s+expectations|needs\s+improvement|partially\s+meets|unsatisfactory\s+rating)\b"),
     # 3. Personal Financial & Identifiers (bank account, routing, SSN)
-    re.compile(r"(?i)\b(?:bank\s+account|routing\s+number|account\s+number|social\s+security|ssn)\b"),
+    re.compile(r"(?i)\b(?:bank\s+accounts?|routing\s+numbers?|accounts?\s+numbers?|social\s+security|ssn)\b"),
     # 4. Medical / Health records
-    re.compile(r"(?i)\b(?:medical\s+record|health\s+record|medical\s+history|prescription|diagnosis)\b"),
+    re.compile(r"(?i)\b(?:medical\s+records?|health\s+records?|medical\s+history|prescriptions?|diagnos(?:is|es))\b"),
 ]
 
 
