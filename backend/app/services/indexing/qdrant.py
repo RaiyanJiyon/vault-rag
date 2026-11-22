@@ -99,5 +99,40 @@ class QdrantService:
             ),
         )
 
+    async def search(
+        self,
+        query_vector: list[float],
+        top_k: int = 5,
+    ) -> list[dict[str, Any]]:
+        """
+        Search Qdrant for the top_k nearest chunk vectors using cosine similarity.
+        Returns payload dict with relevance score.
+        """
+        await self.ensure_collection_exists()
+
+        response = await self.client.query_points(
+            collection_name=self.collection_name,
+            query=query_vector,
+            limit=top_k,
+            with_payload=True,
+        )
+
+        scored_results: list[dict[str, Any]] = []
+        for scored_point in response.points:
+            payload = scored_point.payload or {}
+            scored_results.append(
+                {
+                    "chunk_id": str(payload.get("chunk_id", scored_point.id)),
+                    "document_id": str(payload.get("document_id", "")),
+                    "chunk_index": payload.get("chunk_index", 0),
+                    "text": payload.get("text", ""),
+                    "page_number": payload.get("page_number"),
+                    "section": payload.get("section"),
+                    "score": float(scored_point.score),
+                }
+            )
+
+        return scored_results
+
 
 qdrant_service = QdrantService()

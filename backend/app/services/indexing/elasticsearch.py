@@ -93,5 +93,40 @@ class ElasticsearchService:
                 self.index_name,
             )
 
+    async def search(
+        self,
+        query_text: str,
+        top_k: int = 5,
+    ) -> list[dict[str, Any]]:
+        """
+        Search Elasticsearch BM25 index matching query terms in the text field.
+        Returns document dict with BM25 score.
+        """
+        await self.ensure_index_exists()
+
+        response = await self.client.search(
+            index=self.index_name,
+            query={"match": {"text": query_text}},
+            size=top_k,
+        )
+
+        hits = response.get("hits", {}).get("hits", [])
+        scored_results: list[dict[str, Any]] = []
+        for hit in hits:
+            source = hit.get("_source", {})
+            scored_results.append(
+                {
+                    "chunk_id": str(source.get("chunk_id", hit.get("_id"))),
+                    "document_id": str(source.get("document_id", "")),
+                    "chunk_index": source.get("chunk_index", 0),
+                    "text": source.get("text", ""),
+                    "page_number": source.get("page_number"),
+                    "section": source.get("section"),
+                    "score": float(hit.get("_score") or 0.0),
+                }
+            )
+
+        return scored_results
+
 
 elasticsearch_service = ElasticsearchService()
