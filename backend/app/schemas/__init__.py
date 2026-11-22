@@ -4,6 +4,12 @@ from app.schemas.document import (
     DocumentResponse,
     DocumentUploadResponse,
 )
+from app.schemas.query import (
+    QueryOptions,
+    QueryRequest,
+    QueryResponse,
+    SourceCitationResponse,
+)
 from app.schemas.user import (
     UserCreate,
     UserDetailResponse,
@@ -22,4 +28,8 @@ __all__ = [
     "UserUpdate",
     "UserDetailResponse",
     "UserListResponse",
+    "QueryOptions",
+    "QueryRequest",
+    "QueryResponse",
+    "SourceCitationResponse",
 ]
