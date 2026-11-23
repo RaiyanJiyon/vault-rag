@@ -25,24 +25,29 @@ class ElasticsearchService:
 
     async def ensure_index_exists(self) -> None:
         """Create the BM25 chunk index with explicit mappings if it does not exist."""
-        exists = await self.client.indices.exists(index=self.index_name)
-        if not exists:
-            logger.info("Creating Elasticsearch index '%s'", self.index_name)
-            mappings: dict[str, Any] = {
-                "properties": {
-                    "chunk_id": {"type": "keyword"},
-                    "document_id": {"type": "keyword"},
-                    "chunk_index": {"type": "integer"},
-                    "text": {"type": "text", "analyzer": "standard"},
-                    "page_number": {"type": "integer"},
-                    "section": {"type": "keyword"},
-                    "token_count": {"type": "integer"},
+        try:
+            exists = await self.client.indices.exists(index=self.index_name)
+            if not exists:
+                logger.info("Creating Elasticsearch index '%s'", self.index_name)
+                mappings: dict[str, Any] = {
+                    "properties": {
+                        "chunk_id": {"type": "keyword"},
+                        "document_id": {"type": "keyword"},
+                        "chunk_index": {"type": "integer"},
+                        "text": {"type": "text", "analyzer": "standard"},
+                        "page_number": {"type": "integer"},
+                        "section": {"type": "keyword"},
+                        "token_count": {"type": "integer"},
+                    }
                 }
-            }
-            await self.client.indices.create(
-                index=self.index_name,
-                mappings=mappings,
-            )
+                await self.client.indices.create(
+                    index=self.index_name,
+                    mappings=mappings,
+                )
+        except Exception as err:
+            body = getattr(err, "body", None)
+            logger.error("Failed to ensure Elasticsearch index exists: %s (body: %s)", err, body)
+            raise
 
     async def index_chunks(self, chunks: list[Chunk]) -> None:
         """
@@ -51,9 +56,7 @@ class ElasticsearchService:
         """
         if not chunks:
             return
-
         await self.ensure_index_exists()
-
         actions = [
             {
                 "_index": self.index_name,
@@ -70,13 +73,17 @@ class ElasticsearchService:
             }
             for chunk in chunks
         ]
-
-        success_count, _ = await async_bulk(self.client, actions)
-        logger.info(
-            "Indexed %d chunks into Elasticsearch index '%s'",
-            success_count,
-            self.index_name,
-        )
+        try:
+            success_count, _ = await async_bulk(self.client, actions)
+            logger.info(
+                "Indexed %d chunks into Elasticsearch index '%s'",
+                success_count,
+                self.index_name,
+            )
+        except Exception as err:
+            body = getattr(err, "body", None)
+            logger.error("Failed to bulk index chunks in Elasticsearch: %s (body: %s)", err, body)
+            raise
 
     async def delete_document_chunks(self, document_id: uuid.UUID) -> None:
         """Delete all indexed chunks for a given document via delete_by_query."""
