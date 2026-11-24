@@ -28,7 +28,8 @@ class Settings(BaseSettings):
     elasticsearch_index: str = "vaultrag_chunks"
 
     ollama_host: str = "http://localhost:11434"
-    ollama_model: str = "llama3.1:8b"
+    ollama_model: str = "llama3.2:3b"
+    ollama_timeout_seconds: float = 180.0
 
     max_file_size_bytes: int = 52_428_800
 
