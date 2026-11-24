@@ -16,7 +16,7 @@ class OllamaService:
         self,
         base_url: str = settings.ollama_host,
         model: str = settings.ollama_model,
-        timeout: float = 60.0,
+        timeout: float = settings.ollama_timeout_seconds,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.model = model
