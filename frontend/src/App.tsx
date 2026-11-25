@@ -3,6 +3,7 @@ import { AuthProvider } from './context/AuthContext';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { Layout } from './components/Layout';
 import { Login } from './pages/Login';
+import { Documents } from './pages/Documents';
 
 export default function App() {
   return (
@@ -32,8 +33,7 @@ export default function App() {
               <ProtectedRoute>
                 <Layout>
                   <div className="p-8">
-                    <h2 className="text-xl font-bold">Document Management</h2>
-                    <p className="text-sm text-slate-400 mt-1">Ready for Sprint 5 Step 4.</p>
+                    <Documents />
                   </div>
                 </Layout>
               </ProtectedRoute>
