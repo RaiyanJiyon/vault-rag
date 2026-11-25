@@ -1,3 +1,10 @@
+from app.schemas.admin import (
+    AnalyticsResponse,
+    AuditEventItem,
+    AuditListResponse,
+    ComplianceResponse,
+    RedactionStats,
+)
 from app.schemas.auth import LoginRequest, LoginResponse, UserResponse
 from app.schemas.document import (
     DocumentListResponse,
@@ -32,4 +39,9 @@ __all__ = [
     "QueryRequest",
     "QueryResponse",
     "SourceCitationResponse",
+    "AuditEventItem",
+    "AuditListResponse",
+    "RedactionStats",
+    "AnalyticsResponse",
+    "ComplianceResponse",
 ]
