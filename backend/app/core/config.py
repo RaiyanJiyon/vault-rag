@@ -10,6 +10,8 @@ class Settings(BaseSettings):
     app_env: str = "development"
     log_level: str = "INFO"
 
+    allowed_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
+
     database_url: str
 
     jwt_secret_key: SecretStr
