@@ -74,11 +74,56 @@ services:
       - vaultrag_net
     restart: unless-stopped
 
+  api:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    container_name: vaultrag_api
+    profiles: ["fullstack"]
+    env_file:
+      - ../.env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-vaultrag_user}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-vaultrag}
+      QDRANT_HOST: qdrant
+      ELASTICSEARCH_URL: http://elasticsearch:9200
+      OLLAMA_HOST: http://ollama:11434
+    volumes:
+      - uploads_data:/app/uploads
+    ports:
+      - "8001:8001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      qdrant:
+        condition: service_healthy
+      elasticsearch:
+        condition: service_healthy
+      ollama:
+        condition: service_healthy
+    networks:
+      - vaultrag_net
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ../frontend
+      dockerfile: Dockerfile
+    container_name: vaultrag_frontend
+    profiles: ["fullstack"]
+    ports:
+      - "5173:80"
+    depends_on:
+      - api
+    networks:
+      - vaultrag_net
+    restart: unless-stopped
+
 volumes:
   postgres_data:
   qdrant_data:
   elasticsearch_data:
   ollama_data:
+  uploads_data:
 
 networks:
   vaultrag_net:
