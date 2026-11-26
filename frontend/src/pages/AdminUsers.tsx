@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import {
   Users,
   UserPlus,
-  Shield,
   CheckCircle2,
   XCircle,
   RefreshCw,
@@ -40,8 +39,26 @@ export function AdminUsers() {
     }
   };
 
-  useEffect(() => {
-    loadUsers();
+    useEffect(() => {
+    let active = true;
+    fetchUsers()
+      .then((data) => {
+        if (active) {
+          setUsers(data);
+          setError(null);
+        }
+      })
+      .catch((err) => {
+        if (active) {
+          setError(err instanceof Error ? err.message : 'Failed to load users');
+        }
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const handleCreateUser = async (e: React.FormEvent) => {
@@ -83,29 +100,6 @@ export function AdminUsers() {
       await loadUsers();
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Failed to update user role');
-    }
-  };
-
-  const roleBadge = (userRole: UserRole) => {
-    switch (userRole) {
-      case 'admin':
-        return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-            <Shield className="w-3 h-3" /> Admin
-          </span>
-        );
-      case 'hr_manager':
-        return (
-          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">
-            HR Manager
-          </span>
-        );
-      default:
-        return (
-          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-800 text-slate-300 border border-slate-700">
-            Standard User
-          </span>
-        );
     }
   };
 

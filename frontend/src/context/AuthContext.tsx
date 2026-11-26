@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect } from 'react';
+import { createContext, useContext, useState } from 'react';
 import { getStoredToken, setStoredToken, removeStoredToken, apiFetch } from '../services/api';
 import type { JwtPayload, LoginResponse, User } from '../types/auth';
 
@@ -30,29 +30,29 @@ function parseJwt(token: string): JwtPayload | null {
   }
 }
 
-export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<User | null>(null);
-  const [token, setToken] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+function getInitialAuth(): { user: User | null; token: string | null } {
+  const stored = getStoredToken();
+  if (!stored) return { user: null, token: null };
+  const payload = parseJwt(stored);
+  if (payload && payload.exp * 1000 > Date.now()) {
+    return {
+      user: {
+        id: payload.sub,
+        email: payload.email,
+        role: payload.role,
+      },
+      token: stored,
+    };
+  }
+  removeStoredToken();
+  return { user: null, token: null };
+}
 
-  useEffect(() => {
-    const stored = getStoredToken();
-    if (stored) {
-      const payload = parseJwt(stored);
-      // Check token expiration (exp is in seconds)
-      if (payload && payload.exp * 1000 > Date.now()) {
-        setUser({
-          id: payload.sub,
-          email: payload.email,
-          role: payload.role,
-        });
-        setToken(stored);
-      } else {
-        removeStoredToken();
-      }
-    }
-    setIsLoading(false);
-  }, []);
+export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const [initialAuth] = useState(getInitialAuth);
+  const [user, setUser] = useState<User | null>(initialAuth.user);
+  const [token, setToken] = useState<string | null>(initialAuth.token);
+  const isLoading = false;
 
   const login = async (email: string, password: string): Promise<void> => {
     const data = await apiFetch<LoginResponse>('/api/v1/auth/login', {
@@ -96,6 +96,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function useAuth(): AuthContextType {
   const context = useContext(AuthContext);
   if (!context) {

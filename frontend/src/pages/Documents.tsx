@@ -30,10 +30,10 @@ export function Documents() {
   const [deleteTarget, setDeleteTarget] = useState<DocumentItem | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
-  const loadDocuments = async () => {
+    const loadDocuments = async () => {
     try {
-      setError(null);
       const data = await fetchDocuments();
+      setError(null);
       setDocuments(data.items);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Failed to load documents');
@@ -43,7 +43,25 @@ export function Documents() {
   };
 
   useEffect(() => {
-    loadDocuments();
+    let active = true;
+    fetchDocuments()
+      .then((data) => {
+        if (active) {
+          setError(null);
+          setDocuments(data.items);
+        }
+      })
+      .catch((err: unknown) => {
+        if (active) {
+          setError(err instanceof Error ? err.message : 'Failed to load documents');
+        }
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   // Auto-refresh when any document is still processing

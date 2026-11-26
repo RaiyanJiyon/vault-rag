@@ -53,8 +53,32 @@ export function AuditTrail() {
     }
   };
 
-  useEffect(() => {
-    loadData();
+    useEffect(() => {
+    let active = true;
+    Promise.all([
+      fetchAuditLogs({ action_type: actionFilter || undefined, page_size: 50 }),
+      fetchComplianceSummary(),
+      fetchAnalytics('week'),
+    ])
+      .then(([auditRes, compRes, analRes]) => {
+        if (active) {
+          setLogs(auditRes.items);
+          setCompliance(compRes);
+          setAnalytics(analRes);
+          setError(null);
+        }
+      })
+      .catch((err) => {
+        if (active) {
+          setError(err instanceof Error ? err.message : 'Failed to load audit data');
+        }
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [actionFilter]);
 
   const actionColor = (action: string) => {
