@@ -5,6 +5,8 @@ import { Layout } from './components/Layout';
 import { Login } from './pages/Login';
 import { Documents } from './pages/Documents';
 import { Chat } from './pages/Chat';
+import { AdminUsers } from './pages/AdminUsers';
+import { AuditTrail } from './pages/AuditTrail';
 
 export default function App() {
   return (
@@ -13,7 +15,7 @@ export default function App() {
         <Routes>
           <Route path="/login" element={<Login />} />
 
-          {/* Protected Main Routes */}
+          {/* User Routes */}
           <Route
             path="/"
             element={
@@ -34,6 +36,32 @@ export default function App() {
                 <Layout>
                   <div className="p-8">
                     <Documents />
+                  </div>
+                </Layout>
+              </ProtectedRoute>
+            }
+          />
+
+          {/* Admin Routes */}
+          <Route
+            path="/admin/users"
+            element={
+              <ProtectedRoute requireAdmin={true}>
+                <Layout>
+                  <div className="p-8">
+                    <AdminUsers />
+                  </div>
+                </Layout>
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/audit"
+            element={
+              <ProtectedRoute requireAdmin={true}>
+                <Layout>
+                  <div className="p-8">
+                    <AuditTrail />
                   </div>
                 </Layout>
               </ProtectedRoute>
