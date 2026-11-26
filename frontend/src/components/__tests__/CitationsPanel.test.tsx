@@ -25,7 +25,9 @@ describe('CitationsPanel', () => {
     const user = userEvent.setup();
     render(<CitationsPanel sources={mockSources} />);
 
-    const toggleButton = screen.getByRole('button', { name: /Source Citations \(1\)/i });
+    const toggleButton = screen.getByRole('button', {
+      name: /Source Citations \(1\)/i,
+    });
     expect(screen.queryByText('hr_policy_2026.docx')).not.toBeInTheDocument();
 
     await user.click(toggleButton);

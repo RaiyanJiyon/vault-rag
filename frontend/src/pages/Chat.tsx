@@ -45,7 +45,10 @@ export function Chat() {
       id: crypto.randomUUID(),
       role: 'user',
       content: textToSend.trim(),
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      timestamp: new Date().toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit',
+      }),
     };
 
     const assistantMsgId = crypto.randomUUID();
@@ -53,7 +56,10 @@ export function Chat() {
       id: assistantMsgId,
       role: 'assistant',
       content: '',
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      timestamp: new Date().toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit',
+      }),
       isStreaming: true,
       sources: [],
     };
@@ -175,7 +181,9 @@ export function Chat() {
       <header className="flex h-14 items-center justify-between border-b border-slate-800 bg-slate-900/40 px-6 backdrop-blur">
         <div className="flex items-center gap-2">
           <Sparkles className="h-4 w-4 text-emerald-400" />
-          <h2 className="text-sm font-semibold text-white">VaultRAG Knowledge Assistant</h2>
+          <h2 className="text-sm font-semibold text-white">
+            VaultRAG Knowledge Assistant
+          </h2>
         </div>
 
         <div className="flex items-center gap-3">
@@ -210,9 +218,12 @@ export function Chat() {
             <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-emerald-500/10 ring-1 ring-emerald-500/20 shadow-xl shadow-emerald-950/20">
               <Shield className="h-8 w-8 text-emerald-400" />
             </div>
-            <h3 className="mt-4 text-lg font-bold text-white">Welcome to VaultRAG Assistant</h3>
+            <h3 className="mt-4 text-lg font-bold text-white">
+              Welcome to VaultRAG Assistant
+            </h3>
             <p className="mt-1 max-w-md text-sm text-slate-400">
-              Ask questions about your uploaded enterprise policies, benefits, and handbooks. PII is redacted prior to indexing.
+              Ask questions about your uploaded enterprise policies, benefits,
+              and handbooks. PII is redacted prior to indexing.
             </p>
 
             {/* Starter Prompts */}
@@ -246,56 +257,63 @@ export function Chat() {
                     msg.role === 'user'
                       ? 'bg-emerald-600 text-white rounded-br-none'
                       : msg.isRefusal
-                      ? 'border border-amber-500/30 bg-amber-500/10 text-amber-200 rounded-bl-none'
-                      : 'border border-slate-800 bg-slate-900/80 text-slate-200 rounded-bl-none'
+                        ? 'border border-amber-500/30 bg-amber-500/10 text-amber-200 rounded-bl-none'
+                        : 'border border-slate-800 bg-slate-900/80 text-slate-200 rounded-bl-none'
                   }`}
                 >
                   {/* Refusal Notice */}
                   {msg.isRefusal && (
                     <div className="mb-2 flex items-center gap-1.5 font-semibold text-amber-400 text-xs">
                       <AlertTriangle className="h-4 w-4" />
-                      <span>Security Refusal: {msg.refusalReason || 'Restricted Query'}</span>
+                      <span>
+                        Security Refusal:{' '}
+                        {msg.refusalReason || 'Restricted Query'}
+                      </span>
                     </div>
                   )}
 
                   {/* Body Content */}
                   <div className="whitespace-pre-wrap">
-                    {msg.content || (msg.isStreaming ? (
-                      <span className="inline-flex items-center gap-1 text-slate-400">
-                        <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-emerald-400" />
-                        <span className="h-1.5 w-1.5 animate-bounce [animation-delay:0.2s] rounded-full bg-emerald-400" />
-                        <span className="h-1.5 w-1.5 animate-bounce [animation-delay:0.4s] rounded-full bg-emerald-400" />
-                      </span>
-                    ) : (
-                      ''
-                    ))}
+                    {msg.content ||
+                      (msg.isStreaming ? (
+                        <span className="inline-flex items-center gap-1 text-slate-400">
+                          <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-emerald-400" />
+                          <span className="h-1.5 w-1.5 animate-bounce [animation-delay:0.2s] rounded-full bg-emerald-400" />
+                          <span className="h-1.5 w-1.5 animate-bounce [animation-delay:0.4s] rounded-full bg-emerald-400" />
+                        </span>
+                      ) : (
+                        ''
+                      ))}
                   </div>
 
                   {/* Badges for Assistant Message */}
-                  {msg.role === 'assistant' && !msg.isStreaming && !msg.isRefusal && (
-                    <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-800/80 pt-2 text-[11px] text-slate-400">
-                      {msg.confidenceScore !== undefined && msg.confidenceScore !== null && (
-                        <span
-                          className={`rounded px-1.5 py-0.5 font-medium ${
-                            msg.confidenceScore >= 70
-                              ? 'bg-emerald-500/10 text-emerald-400'
-                              : msg.confidenceScore >= 40
-                              ? 'bg-yellow-500/10 text-yellow-400'
-                              : 'bg-slate-800 text-slate-400'
-                          }`}
-                        >
-                          Confidence: {msg.confidenceScore}%
-                        </span>
-                      )}
+                  {msg.role === 'assistant' &&
+                    !msg.isStreaming &&
+                    !msg.isRefusal && (
+                      <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-800/80 pt-2 text-[11px] text-slate-400">
+                        {msg.confidenceScore !== undefined &&
+                          msg.confidenceScore !== null && (
+                            <span
+                              className={`rounded px-1.5 py-0.5 font-medium ${
+                                msg.confidenceScore >= 70
+                                  ? 'bg-emerald-500/10 text-emerald-400'
+                                  : msg.confidenceScore >= 40
+                                    ? 'bg-yellow-500/10 text-yellow-400'
+                                    : 'bg-slate-800 text-slate-400'
+                              }`}
+                            >
+                              Confidence: {msg.confidenceScore}%
+                            </span>
+                          )}
 
-                      {msg.latencyMs && (
-                        <span className="flex items-center gap-1 text-slate-500">
-                          <Zap className="h-3 w-3" />
-                          {(msg.latencyMs / 1000).toFixed(1)}s
-                        </span>
-                      )}
-                    </div>
-                  )}
+                        {msg.latencyMs && (
+                          <span className="flex items-center gap-1 text-slate-500">
+                            <Zap className="h-3 w-3" />
+                            {(msg.latencyMs / 1000).toFixed(1)}s
+                          </span>
+                        )}
+                      </div>
+                    )}
                 </div>
 
                 {/* Source Citations Accordion */}
@@ -336,7 +354,8 @@ export function Chat() {
             </button>
           </div>
           <p className="mt-2 text-center text-[11px] text-slate-500">
-            VaultRAG strictly grounds answers in internal documents and enforces PII zero-leakage policies.
+            VaultRAG strictly grounds answers in internal documents and enforces
+            PII zero-leakage policies.
           </p>
         </div>
       </footer>

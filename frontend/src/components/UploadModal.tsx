@@ -8,7 +8,14 @@ interface UploadModalProps {
   onSuccess: () => void;
 }
 
-const DEPARTMENTS = ['General', 'Engineering', 'HR', 'Finance', 'Legal', 'Operations'];
+const DEPARTMENTS = [
+  'General',
+  'Engineering',
+  'HR',
+  'Finance',
+  'Legal',
+  'Operations',
+];
 const ALLOWED_EXTENSIONS = ['.pdf', '.docx', '.txt'];
 
 export function UploadModal({ isOpen, onClose, onSuccess }: UploadModalProps) {
@@ -65,8 +72,13 @@ export function UploadModal({ isOpen, onClose, onSuccess }: UploadModalProps) {
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
       <div className="w-full max-w-lg rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl">
         <div className="flex items-center justify-between border-b border-slate-800 pb-4">
-          <h3 className="text-lg font-bold text-white">Upload Enterprise Document</h3>
-          <button onClick={onClose} className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white">
+          <h3 className="text-lg font-bold text-white">
+            Upload Enterprise Document
+          </h3>
+          <button
+            onClick={onClose}
+            className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+          >
             <X className="h-5 w-5" />
           </button>
         </div>
@@ -110,8 +122,12 @@ export function UploadModal({ isOpen, onClose, onSuccess }: UploadModalProps) {
               <div className="flex items-center gap-3 text-emerald-400">
                 <CheckCircle2 className="h-6 w-6" />
                 <div className="text-left">
-                  <p className="font-medium text-slate-200">{selectedFile.name}</p>
-                  <p className="text-xs text-slate-500">{(selectedFile.size / 1024).toFixed(1)} KB</p>
+                  <p className="font-medium text-slate-200">
+                    {selectedFile.name}
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    {(selectedFile.size / 1024).toFixed(1)} KB
+                  </p>
                 </div>
               </div>
             ) : (
@@ -120,7 +136,9 @@ export function UploadModal({ isOpen, onClose, onSuccess }: UploadModalProps) {
                 <p className="mt-2 text-sm font-medium text-slate-300">
                   Click to select or drag & drop document
                 </p>
-                <p className="mt-1 text-xs text-slate-500">PDF, DOCX, or TXT up to 50 MB</p>
+                <p className="mt-1 text-xs text-slate-500">
+                  PDF, DOCX, or TXT up to 50 MB
+                </p>
               </>
             )}
           </div>

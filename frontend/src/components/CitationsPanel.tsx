@@ -23,17 +23,26 @@ export function CitationsPanel({ sources }: CitationsPanelProps) {
             Source Citations ({sources.length})
           </span>
         </div>
-        {isOpen ? <ChevronDown className="h-4 w-4 text-slate-500" /> : <ChevronRight className="h-4 w-4 text-slate-500" />}
+        {isOpen ? (
+          <ChevronDown className="h-4 w-4 text-slate-500" />
+        ) : (
+          <ChevronRight className="h-4 w-4 text-slate-500" />
+        )}
       </button>
 
       {isOpen && (
         <div className="divide-y divide-slate-800/60 border-t border-slate-800 bg-slate-950/40 p-2">
           {sources.map((source, idx) => (
-            <div key={idx} className="flex items-start justify-between p-2 hover:bg-slate-900/40 rounded-lg">
+            <div
+              key={idx}
+              className="flex items-start justify-between p-2 hover:bg-slate-900/40 rounded-lg"
+            >
               <div className="flex items-start gap-2.5">
                 <FileText className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
                 <div>
-                  <p className="font-medium text-slate-200">{source.document_filename}</p>
+                  <p className="font-medium text-slate-200">
+                    {source.document_filename}
+                  </p>
                   <p className="text-[11px] text-slate-500">
                     Chunk #{source.chunk_index}
                     {source.page_number && ` • Page ${source.page_number}`}

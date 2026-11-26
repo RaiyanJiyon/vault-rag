@@ -35,7 +35,9 @@ export function Layout({ children }: { children: ReactNode }) {
             <Shield className="h-5 w-5 text-emerald-400" />
           </div>
           <div>
-            <h1 className="text-base font-bold leading-none text-white">VaultRAG</h1>
+            <h1 className="text-base font-bold leading-none text-white">
+              VaultRAG
+            </h1>
             <span className="text-[10px] uppercase tracking-wider text-emerald-400/80 font-medium">
               Enterprise v0.1
             </span>
@@ -68,7 +70,9 @@ export function Layout({ children }: { children: ReactNode }) {
         <div className="border-t border-slate-800 p-4">
           <div className="flex items-center justify-between">
             <div className="truncate">
-              <p className="truncate text-xs font-medium text-slate-200">{user?.email}</p>
+              <p className="truncate text-xs font-medium text-slate-200">
+                {user?.email}
+              </p>
               <span className="inline-block rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-400">
                 {user?.role}
               </span>
@@ -85,9 +89,7 @@ export function Layout({ children }: { children: ReactNode }) {
       </aside>
 
       {/* Main Content Viewport */}
-      <main className="flex-1 overflow-auto bg-slate-950">
-        {children}
-      </main>
+      <main className="flex-1 overflow-auto bg-slate-950">{children}</main>
     </div>
   );
 }

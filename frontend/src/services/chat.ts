@@ -2,9 +2,17 @@ import type { SourceCitation } from '../types/chat';
 import { getStoredToken } from './api';
 
 interface StreamCallbacks {
-  onMetadata?: (data: { query_id: string; sources: SourceCitation[]; confidence_score: number | null }) => void;
+  onMetadata?: (data: {
+    query_id: string;
+    sources: SourceCitation[];
+    confidence_score: number | null;
+  }) => void;
   onToken?: (token: string) => void;
-  onRefusal?: (data: { query_id: string; answer: string; refusal_reason: string }) => void;
+  onRefusal?: (data: {
+    query_id: string;
+    answer: string;
+    refusal_reason: string;
+  }) => void;
   onDone?: (data: { finish_reason: string; latency_ms: number }) => void;
   onError?: (error: Error) => void;
 }

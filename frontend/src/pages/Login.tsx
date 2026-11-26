@@ -39,7 +39,9 @@ export function Login() {
           <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-xl bg-emerald-500/10 ring-1 ring-emerald-500/20">
             <Shield className="h-7 w-7 text-emerald-400" />
           </div>
-          <h2 className="mt-4 text-2xl font-bold tracking-tight text-white">VaultRAG</h2>
+          <h2 className="mt-4 text-2xl font-bold tracking-tight text-white">
+            VaultRAG
+          </h2>
           <p className="mt-1 text-sm text-slate-400">
             Zero-Leakage Enterprise Knowledge System
           </p>

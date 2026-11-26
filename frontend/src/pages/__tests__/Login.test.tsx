@@ -37,11 +37,20 @@ describe('Login Page', () => {
       </MemoryRouter>
     );
 
-    await user.type(screen.getByPlaceholderText('admin@vaultrag.io'), 'admin@vaultrag.io');
-    await user.type(screen.getByPlaceholderText('••••••••••••'), 'SecretPass123!');
+    await user.type(
+      screen.getByPlaceholderText('admin@vaultrag.io'),
+      'admin@vaultrag.io'
+    );
+    await user.type(
+      screen.getByPlaceholderText('••••••••••••'),
+      'SecretPass123!'
+    );
     await user.click(screen.getByRole('button', { name: /Sign in/i }));
 
-    expect(mockLogin).toHaveBeenCalledWith('admin@vaultrag.io', 'SecretPass123!');
+    expect(mockLogin).toHaveBeenCalledWith(
+      'admin@vaultrag.io',
+      'SecretPass123!'
+    );
   });
 
   it('displays error message when login fails', async () => {
@@ -54,10 +63,15 @@ describe('Login Page', () => {
       </MemoryRouter>
     );
 
-    await user.type(screen.getByPlaceholderText('admin@vaultrag.io'), 'wrong@vaultrag.io');
+    await user.type(
+      screen.getByPlaceholderText('admin@vaultrag.io'),
+      'wrong@vaultrag.io'
+    );
     await user.type(screen.getByPlaceholderText('••••••••••••'), 'wrongpass');
     await user.click(screen.getByRole('button', { name: /Sign in/i }));
 
-    expect(await screen.findByText('Invalid email or password')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Invalid email or password')
+    ).toBeInTheDocument();
   });
 });

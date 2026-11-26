@@ -8,7 +8,13 @@ interface DeleteModalProps {
   isDeleting: boolean;
 }
 
-export function DeleteModal({ isOpen, filename, onConfirm, onCancel, isDeleting }: DeleteModalProps) {
+export function DeleteModal({
+  isOpen,
+  filename,
+  onConfirm,
+  onCancel,
+  isDeleting,
+}: DeleteModalProps) {
   if (!isOpen) return null;
 
   return (
@@ -22,7 +28,8 @@ export function DeleteModal({ isOpen, filename, onConfirm, onCancel, isDeleting 
         </div>
 
         <p className="mt-3 text-sm text-slate-400">
-          Are you sure you want to soft-delete <span className="font-semibold text-slate-200">"{filename}"</span>?
+          Are you sure you want to soft-delete{' '}
+          <span className="font-semibold text-slate-200">"{filename}"</span>?
           Its vectors and keyword indices will be removed immediately.
         </p>
 

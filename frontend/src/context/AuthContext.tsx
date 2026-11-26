@@ -1,5 +1,10 @@
 import { createContext, useContext, useState } from 'react';
-import { getStoredToken, setStoredToken, removeStoredToken, apiFetch } from '../services/api';
+import {
+  getStoredToken,
+  setStoredToken,
+  removeStoredToken,
+  apiFetch,
+} from '../services/api';
 import type { JwtPayload, LoginResponse, User } from '../types/auth';
 
 interface AuthContextType {

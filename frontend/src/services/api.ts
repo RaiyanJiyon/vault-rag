@@ -1,18 +1,21 @@
 const TOKEN_KEY = 'vaultrag_access_token';
 
 export function getStoredToken(): string | null {
-    return localStorage.getItem(TOKEN_KEY);
+  return localStorage.getItem(TOKEN_KEY);
 }
 
 export function setStoredToken(token: string): void {
-    localStorage.setItem(TOKEN_KEY, token);
+  localStorage.setItem(TOKEN_KEY, token);
 }
 
 export function removeStoredToken(): void {
-    localStorage.removeItem(TOKEN_KEY);
+  localStorage.removeItem(TOKEN_KEY);
 }
 
-export async function apiFetch<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+export async function apiFetch<T>(
+  endpoint: string,
+  options: RequestInit = {}
+): Promise<T> {
   const token = getStoredToken();
   const headers = new Headers(options.headers || {});
   if (token && !headers.has('Authorization')) {

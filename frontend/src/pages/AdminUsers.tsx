@@ -39,7 +39,7 @@ export function AdminUsers() {
     }
   };
 
-    useEffect(() => {
+  useEffect(() => {
     let active = true;
     fetchUsers()
       .then((data) => {
@@ -75,7 +75,9 @@ export function AdminUsers() {
       setRole('user');
       await loadUsers();
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Failed to create user');
+      setFormError(
+        err instanceof Error ? err.message : 'Failed to create user'
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -94,7 +96,10 @@ export function AdminUsers() {
     }
   };
 
-  const handleRoleChange = async (targetUser: AdminUserRecord, newRole: UserRole) => {
+  const handleRoleChange = async (
+    targetUser: AdminUserRecord,
+    newRole: UserRole
+  ) => {
     try {
       await updateUser(targetUser.id, { role: newRole });
       await loadUsers();
@@ -112,7 +117,8 @@ export function AdminUsers() {
             <Users className="w-6 h-6 text-emerald-400" /> User Management
           </h1>
           <p className="text-sm text-slate-400 mt-1">
-            Manage authorized users, assign role-based access permissions, and monitor active statuses.
+            Manage authorized users, assign role-based access permissions, and
+            monitor active statuses.
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -121,7 +127,9 @@ export function AdminUsers() {
             disabled={isLoading}
             className="flex items-center gap-2 px-3 py-2 text-sm font-medium text-slate-300 bg-slate-900 border border-slate-800 rounded-lg hover:bg-slate-800 transition"
           >
-            <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
+            <RefreshCw
+              className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`}
+            />
             Refresh
           </button>
           <button
@@ -172,13 +180,19 @@ export function AdminUsers() {
                 users.map((u) => (
                   <tr key={u.id} className="hover:bg-slate-800/30 transition">
                     <td className="px-6 py-4">
-                      <div className="font-semibold text-slate-100">{u.email}</div>
-                      <div className="text-xs text-slate-500 font-mono">{u.id}</div>
+                      <div className="font-semibold text-slate-100">
+                        {u.email}
+                      </div>
+                      <div className="text-xs text-slate-500 font-mono">
+                        {u.id}
+                      </div>
                     </td>
                     <td className="px-6 py-4">
                       <select
                         value={u.role}
-                        onChange={(e) => handleRoleChange(u, e.target.value as UserRole)}
+                        onChange={(e) =>
+                          handleRoleChange(u, e.target.value as UserRole)
+                        }
                         disabled={u.id === currentUser?.id}
                         className="bg-slate-950 border border-slate-800 text-xs rounded-lg px-2.5 py-1 text-slate-200 focus:ring-1 focus:ring-emerald-500 focus:outline-none"
                       >
@@ -234,7 +248,8 @@ export function AdminUsers() {
           <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-xl p-6 shadow-2xl space-y-5">
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
               <h2 className="text-lg font-bold text-white flex items-center gap-2">
-                <UserPlus className="w-5 h-5 text-emerald-400" /> Create New User
+                <UserPlus className="w-5 h-5 text-emerald-400" /> Create New
+                User
               </h2>
               <button
                 onClick={() => setIsModalOpen(false)}
@@ -290,8 +305,12 @@ export function AdminUsers() {
                   className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm text-white focus:ring-1 focus:ring-emerald-500 focus:outline-none"
                 >
                   <option value="user">Standard User (Ask questions)</option>
-                  <option value="hr_manager">HR Manager (Ask & view department policies)</option>
-                  <option value="admin">Administrator (Upload documents, view audit trail)</option>
+                  <option value="hr_manager">
+                    HR Manager (Ask & view department policies)
+                  </option>
+                  <option value="admin">
+                    Administrator (Upload documents, view audit trail)
+                  </option>
                 </select>
               </div>
 

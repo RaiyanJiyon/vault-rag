@@ -32,14 +32,19 @@ export function AuditTrail() {
 
   // Filters
   const [actionFilter, setActionFilter] = useState<string>('');
-  const [selectedEvent, setSelectedEvent] = useState<AuditEventItem | null>(null);
+  const [selectedEvent, setSelectedEvent] = useState<AuditEventItem | null>(
+    null
+  );
 
   const loadData = async () => {
     setIsLoading(true);
     setError(null);
     try {
       const [auditRes, compRes, analRes] = await Promise.all([
-        fetchAuditLogs({ action_type: actionFilter || undefined, page_size: 50 }),
+        fetchAuditLogs({
+          action_type: actionFilter || undefined,
+          page_size: 50,
+        }),
         fetchComplianceSummary(),
         fetchAnalytics('week'),
       ]);
@@ -47,13 +52,15 @@ export function AuditTrail() {
       setCompliance(compRes);
       setAnalytics(analRes);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load audit data');
+      setError(
+        err instanceof Error ? err.message : 'Failed to load audit data'
+      );
     } finally {
       setIsLoading(false);
     }
   };
 
-    useEffect(() => {
+  useEffect(() => {
     let active = true;
     Promise.all([
       fetchAuditLogs({ action_type: actionFilter || undefined, page_size: 50 }),
@@ -70,7 +77,9 @@ export function AuditTrail() {
       })
       .catch((err) => {
         if (active) {
-          setError(err instanceof Error ? err.message : 'Failed to load audit data');
+          setError(
+            err instanceof Error ? err.message : 'Failed to load audit data'
+          );
         }
       })
       .finally(() => {
@@ -82,10 +91,14 @@ export function AuditTrail() {
   }, [actionFilter]);
 
   const actionColor = (action: string) => {
-    if (action.includes('LOGIN')) return 'bg-blue-500/10 text-blue-400 border-blue-500/20';
-    if (action.includes('UPLOAD')) return 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20';
-    if (action.includes('DELETE')) return 'bg-rose-500/10 text-rose-400 border-rose-500/20';
-    if (action.includes('QUERY')) return 'bg-purple-500/10 text-purple-400 border-purple-500/20';
+    if (action.includes('LOGIN'))
+      return 'bg-blue-500/10 text-blue-400 border-blue-500/20';
+    if (action.includes('UPLOAD'))
+      return 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20';
+    if (action.includes('DELETE'))
+      return 'bg-rose-500/10 text-rose-400 border-rose-500/20';
+    if (action.includes('QUERY'))
+      return 'bg-purple-500/10 text-purple-400 border-purple-500/20';
     return 'bg-slate-800 text-slate-300 border-slate-700';
   };
 
@@ -95,10 +108,12 @@ export function AuditTrail() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-800/80 pb-5">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-white flex items-center gap-2.5">
-            <ShieldCheck className="w-6 h-6 text-emerald-400" /> Compliance & Audit Trail
+            <ShieldCheck className="w-6 h-6 text-emerald-400" /> Compliance &
+            Audit Trail
           </h1>
           <p className="text-sm text-slate-400 mt-1">
-            Immutable log of all user actions, ingestion events, queries, and zero-PII security enforcement.
+            Immutable log of all user actions, ingestion events, queries, and
+            zero-PII security enforcement.
           </p>
         </div>
         <button
@@ -122,43 +137,59 @@ export function AuditTrail() {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-slate-900/60 border border-slate-800/80 rounded-xl p-4 backdrop-blur-sm">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium uppercase tracking-wider text-slate-400">Indexed Documents</span>
+            <span className="text-xs font-medium uppercase tracking-wider text-slate-400">
+              Indexed Documents
+            </span>
             <FileCheck2 className="w-5 h-5 text-emerald-400" />
           </div>
           <div className="mt-2 text-2xl font-bold text-white">
             {compliance?.documents_fully_indexed ?? '—'}{' '}
-            <span className="text-xs font-normal text-slate-500">/ {compliance?.total_documents ?? '—'} total</span>
+            <span className="text-xs font-normal text-slate-500">
+              / {compliance?.total_documents ?? '—'} total
+            </span>
           </div>
           <p className="mt-1 text-xs text-slate-500">
-            {compliance?.documents_failed ? `${compliance.documents_failed} failed` : 'Zero ingestion failures'}
+            {compliance?.documents_failed
+              ? `${compliance.documents_failed} failed`
+              : 'Zero ingestion failures'}
           </p>
         </div>
 
         <div className="bg-slate-900/60 border border-slate-800/80 rounded-xl p-4 backdrop-blur-sm">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium uppercase tracking-wider text-slate-400">Indexed Chunks</span>
+            <span className="text-xs font-medium uppercase tracking-wider text-slate-400">
+              Indexed Chunks
+            </span>
             <Database className="w-5 h-5 text-cyan-400" />
           </div>
           <div className="mt-2 text-2xl font-bold text-white">
             {compliance?.total_chunks ?? '—'}
           </div>
-          <p className="mt-1 text-xs text-slate-500">Dual-indexed across Qdrant & ES</p>
+          <p className="mt-1 text-xs text-slate-500">
+            Dual-indexed across Qdrant & ES
+          </p>
         </div>
 
         <div className="bg-slate-900/60 border border-slate-800/80 rounded-xl p-4 backdrop-blur-sm">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium uppercase tracking-wider text-slate-400">PII Entities Redacted</span>
+            <span className="text-xs font-medium uppercase tracking-wider text-slate-400">
+              PII Entities Redacted
+            </span>
             <Lock className="w-5 h-5 text-amber-400" />
           </div>
           <div className="mt-2 text-2xl font-bold text-amber-400">
             {compliance?.total_pii_redacted ?? '—'}
           </div>
-          <p className="mt-1 text-xs text-slate-500">Strict zero-leakage guarantee</p>
+          <p className="mt-1 text-xs text-slate-500">
+            Strict zero-leakage guarantee
+          </p>
         </div>
 
         <div className="bg-slate-900/60 border border-slate-800/80 rounded-xl p-4 backdrop-blur-sm">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium uppercase tracking-wider text-slate-400">Weekly Queries</span>
+            <span className="text-xs font-medium uppercase tracking-wider text-slate-400">
+              Weekly Queries
+            </span>
             <MessageSquare className="w-5 h-5 text-purple-400" />
           </div>
           <div className="mt-2 text-2xl font-bold text-white">
@@ -169,29 +200,36 @@ export function AuditTrail() {
       </div>
 
       {/* Redaction Breakdown Badges */}
-      {analytics && Object.keys(analytics.redaction_stats.by_type).length > 0 && (
-        <div className="bg-slate-900/40 border border-slate-800/60 rounded-xl p-4">
-          <div className="text-xs font-medium uppercase tracking-wider text-slate-400 mb-3">
-            Redaction Entities Summary:
+      {analytics &&
+        Object.keys(analytics.redaction_stats.by_type).length > 0 && (
+          <div className="bg-slate-900/40 border border-slate-800/60 rounded-xl p-4">
+            <div className="text-xs font-medium uppercase tracking-wider text-slate-400 mb-3">
+              Redaction Entities Summary:
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {Object.entries(analytics.redaction_stats.by_type).map(
+                ([type, count]) => (
+                  <span
+                    key={type}
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-medium bg-slate-950 border border-slate-800 text-slate-200"
+                  >
+                    <span className="font-mono text-amber-400">
+                      &lt;{type}&gt;
+                    </span>
+                    <span className="text-slate-500">|</span>
+                    <span className="font-bold text-emerald-400">{count}</span>
+                  </span>
+                )
+              )}
+            </div>
           </div>
-          <div className="flex flex-wrap gap-2">
-            {Object.entries(analytics.redaction_stats.by_type).map(([type, count]) => (
-              <span
-                key={type}
-                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-medium bg-slate-950 border border-slate-800 text-slate-200"
-              >
-                <span className="font-mono text-amber-400">&lt;{type}&gt;</span>
-                <span className="text-slate-500">|</span>
-                <span className="font-bold text-emerald-400">{count}</span>
-              </span>
-            ))}
-          </div>
-        </div>
-      )}
+        )}
 
       {/* Filter Bar */}
       <div className="flex items-center gap-3">
-        <label className="text-xs font-medium text-slate-400">Filter Action:</label>
+        <label className="text-xs font-medium text-slate-400">
+          Filter Action:
+        </label>
         <select
           value={actionFilter}
           onChange={(e) => setActionFilter(e.target.value)}
@@ -236,7 +274,10 @@ export function AuditTrail() {
                 </tr>
               ) : (
                 logs.map((event) => (
-                  <tr key={event.id} className="hover:bg-slate-800/30 transition">
+                  <tr
+                    key={event.id}
+                    className="hover:bg-slate-800/30 transition"
+                  >
                     <td className="px-6 py-4">
                       {event.success ? (
                         <span className="inline-flex items-center gap-1 text-xs text-emerald-400">
@@ -249,12 +290,16 @@ export function AuditTrail() {
                       )}
                     </td>
                     <td className="px-6 py-4">
-                      <span className={`inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold border ${actionColor(event.action_type)}`}>
+                      <span
+                        className={`inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold border ${actionColor(event.action_type)}`}
+                      >
                         {event.action_type}
                       </span>
                     </td>
                     <td className="px-6 py-4">
-                      <div className="font-semibold text-slate-200">{event.actor_email || 'System'}</div>
+                      <div className="font-semibold text-slate-200">
+                        {event.actor_email || 'System'}
+                      </div>
                     </td>
                     <td className="px-6 py-4 text-xs font-mono text-slate-400">
                       {event.ip_address || '—'}
@@ -284,7 +329,8 @@ export function AuditTrail() {
           <div className="w-full max-w-2xl bg-slate-900 border border-slate-800 rounded-xl p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
               <h2 className="text-base font-bold text-white flex items-center gap-2">
-                <ShieldCheck className="w-5 h-5 text-emerald-400" /> Audit Event Inspector
+                <ShieldCheck className="w-5 h-5 text-emerald-400" /> Audit Event
+                Inspector
               </h2>
               <button
                 onClick={() => setSelectedEvent(null)}
@@ -297,29 +343,41 @@ export function AuditTrail() {
             <div className="grid grid-cols-2 gap-4 text-xs">
               <div>
                 <span className="text-slate-500 block">Event ID:</span>
-                <span className="font-mono text-slate-300">{selectedEvent.id}</span>
+                <span className="font-mono text-slate-300">
+                  {selectedEvent.id}
+                </span>
               </div>
               <div>
                 <span className="text-slate-500 block">Action Type:</span>
-                <span className="font-semibold text-emerald-400">{selectedEvent.action_type}</span>
+                <span className="font-semibold text-emerald-400">
+                  {selectedEvent.action_type}
+                </span>
               </div>
               <div>
                 <span className="text-slate-500 block">Actor:</span>
-                <span className="text-slate-300">{selectedEvent.actor_email}</span>
+                <span className="text-slate-300">
+                  {selectedEvent.actor_email}
+                </span>
               </div>
               <div>
                 <span className="text-slate-500 block">Timestamp:</span>
-                <span className="text-slate-300">{new Date(selectedEvent.timestamp).toISOString()}</span>
+                <span className="text-slate-300">
+                  {new Date(selectedEvent.timestamp).toISOString()}
+                </span>
               </div>
               <div className="col-span-2">
                 <span className="text-slate-500 block">User Agent:</span>
-                <span className="text-slate-400 font-mono text-[11px] break-all">{selectedEvent.user_agent || '—'}</span>
+                <span className="text-slate-400 font-mono text-[11px] break-all">
+                  {selectedEvent.user_agent || '—'}
+                </span>
               </div>
             </div>
 
             {selectedEvent.error_detail && (
               <div>
-                <span className="text-xs text-rose-400 font-semibold block mb-1">Error Detail:</span>
+                <span className="text-xs text-rose-400 font-semibold block mb-1">
+                  Error Detail:
+                </span>
                 <div className="p-2.5 bg-rose-950/40 border border-rose-900/60 rounded text-xs text-rose-300 font-mono">
                   {selectedEvent.error_detail}
                 </div>
@@ -327,27 +385,34 @@ export function AuditTrail() {
             )}
 
             <div>
-              <span className="text-xs text-slate-400 font-semibold block mb-1">Request Metadata:</span>
+              <span className="text-xs text-slate-400 font-semibold block mb-1">
+                Request Metadata:
+              </span>
               <pre className="p-3 bg-slate-950 border border-slate-800 rounded-lg text-xs font-mono text-slate-300 overflow-x-auto">
                 {JSON.stringify(selectedEvent.request_metadata, null, 2)}
               </pre>
             </div>
 
             <div>
-              <span className="text-xs text-slate-400 font-semibold block mb-1">Response Metadata:</span>
+              <span className="text-xs text-slate-400 font-semibold block mb-1">
+                Response Metadata:
+              </span>
               <pre className="p-3 bg-slate-950 border border-slate-800 rounded-lg text-xs font-mono text-slate-300 overflow-x-auto">
                 {JSON.stringify(selectedEvent.response_metadata, null, 2)}
               </pre>
             </div>
 
-            {selectedEvent.source_refs && selectedEvent.source_refs.length > 0 && (
-              <div>
-                <span className="text-xs text-slate-400 font-semibold block mb-1">Source References:</span>
-                <pre className="p-3 bg-slate-950 border border-slate-800 rounded-lg text-xs font-mono text-slate-300 overflow-x-auto">
-                  {JSON.stringify(selectedEvent.source_refs, null, 2)}
-                </pre>
-              </div>
-            )}
+            {selectedEvent.source_refs &&
+              selectedEvent.source_refs.length > 0 && (
+                <div>
+                  <span className="text-xs text-slate-400 font-semibold block mb-1">
+                    Source References:
+                  </span>
+                  <pre className="p-3 bg-slate-950 border border-slate-800 rounded-lg text-xs font-mono text-slate-300 overflow-x-auto">
+                    {JSON.stringify(selectedEvent.source_refs, null, 2)}
+                  </pre>
+                </div>
+              )}
 
             <div className="flex justify-end pt-3 border-t border-slate-800">
               <button

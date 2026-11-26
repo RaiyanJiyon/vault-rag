@@ -1,9 +1,6 @@
 /** @type {import('tailwindcss').Config} */
 export default {
-  content: [
-    "./index.html",
-    "./src/**/*.{js,ts,jsx,tsx}",
-  ],
+  content: ['./index.html', './src/**/*.{js,ts,jsx,tsx}'],
   theme: {
     extend: {
       colors: {
@@ -16,9 +13,9 @@ export default {
           800: '#166534',
           900: '#14532d',
           950: '#052e16',
-        }
-      }
+        },
+      },
     },
   },
   plugins: [],
-}
+};
