@@ -4,17 +4,17 @@ from presidio_analyzer import Pattern, PatternRecognizer
 SALARY_PATTERNS = [
     Pattern(
         name="salary_currency_amount",
-        regex=r"(?i)\$\s*[0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{2})?\s*(?:k|k/yr|per year|/year|/month|annual|annually)?\b",
+        regex=r"(?i)(?:\$|€|£|\b(?:USD|EUR|GBP)\s*)(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{4,})(?:\.[0-9]{2})?(?:\s*(?:k|k/yr|per\s+year|/year|/month|annually|annual))?\b",
         score=0.85,
     ),
     Pattern(
         name="salary_verbal_phrase",
-        regex=r"(?i)(?:salary|compensation|earns|base pay|annual pay)\s*(?:of|is|:)?\s*\$?\s*[0-9]{2,3}(?:,[0-9]{3})*(?:\s*(?:k|k/yr|per year))?\b",
+        regex=r"(?i)\b(?:salary|compensation|earns|base\s+pay|annual\s+pay|bonus|remuneration|total\s+comp(?:ensation)?)\s*(?:of|is|:)?\s*(?:\$|€|£)?\s*(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{3,})(?:\.[0-9]{2})?(?:\s*(?:k|k/yr|per\s+year))?\b",
         score=0.90,
     ),
     Pattern(
         name="salary_range",
-        regex=r"(?i)\$\s*[0-9]{2,3}(?:,[0-9]{3})*\s*-\s*\$\s*[0-9]{2,3}(?:,[0-9]{3})*\b",
+        regex=r"(?i)(?:\$|€|£)\s*(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{4,})\s*-\s*(?:\$|€|£)\s*(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{4,})\b",
         score=0.90,
     ),
 ]
@@ -29,7 +29,7 @@ salary_recognizer = PatternRecognizer(
 CONTRACT_PATTERNS = [
     Pattern(
         name="contract_value_explicit",
-        regex=r"(?i)(?:contract value|contract amount|total contract value|not to exceed|fee of)\s*(?:of|is|:)?\s*\$?\s*[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{2})?\b",
+        regex=r"(?i)\b(?:contract\s+value|contract\s+amount|total\s+contract\s+value|not\s+to\s+exceed|fee\s+of)\s*(?:of|is|:)?\s*(?:\$|€|£)?\s*(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{4,})(?:\.[0-9]{2})?\b",
         score=0.85,
     )
 ]
@@ -44,12 +44,12 @@ contract_recognizer = PatternRecognizer(
 PERFORMANCE_PATTERNS = [
     Pattern(
         name="performance_scale_phrase",
-        regex=r"(?i)\b(?:exceeds expectations|consistently exceeds|meets expectations|partially meets|needs improvement|unsatisfactory rating)\b",
+        regex=r"(?i)\b(?:exceeds\s+expectations|consistently\s+exceeds|meets\s+expectations|partially\s+meets|needs\s+improvement|unsatisfactory\s+rating)\b",
         score=0.85,
     ),
     Pattern(
         name="performance_numerical_rating",
-        regex=r"(?i)(?:performance rating|performance score)\s*(?:of|is|:)?\s*[1-5](?:\.[0-9])?\s*/\s*5",
+        regex=r"(?i)\b(?:performance\s+rating|performance\s+score|appraisal\s+score)\s*(?:of|is|:)?\s*[1-5](?:\.[0-9])?\s*/\s*5\b",
         score=0.90,
     ),
 ]
@@ -64,7 +64,7 @@ performance_recognizer = PatternRecognizer(
 ACCOUNT_PATTERNS = [
     Pattern(
         name="account_number_explicit",
-        regex=r"(?i)\b(?:account\s*(?:number|#|no\.?)|routing\s*(?:number|#|no\.?))\s*:?\s*[0-9]{8,17}\b",
+        regex=r"(?i)\b(?:account\s*(?:number|#|no\.?)|acct\s*#?|routing\s*(?:number|#|no\.?))\s*:?\s*[0-9](?:[0-9-\s]{5,19}[0-9])\b",
         score=0.85,
     )
 ]
@@ -75,13 +75,18 @@ account_recognizer = PatternRecognizer(
     name="AccountNumberRecognizer",
 )
 
-# 5. High-Confidence Phone Number Recognizer (exceeds default 0.80 threshold)
+# 5. High-Confidence Phone Number Recognizer (NANP + E.164 international)
 PHONE_PATTERNS = [
     Pattern(
         name="standard_phone_format",
-        regex=r"(?:\+?1[-.\s]?)?\(?[0-9]{3}\)?[-.\s]?[0-9]{3}[-.\s]?[0-9]{4}\b",
+        regex=r"(?<!\d)(?:\+?1[-.\s]?)?\(?[0-9]{3}\)?[-.\s]?[0-9]{3}[-.\s]?[0-9]{4}\b",
         score=0.85,
-    )
+    ),
+    Pattern(
+        name="international_e164_phone",
+        regex=r"\+[1-9]\d{0,2}[-.\s]?(?:\(?\d{1,4}\)?[-.\s]?){2,4}\d{2,4}\b",
+        score=0.85,
+    ),
 ]
 
 phone_recognizer = PatternRecognizer(
@@ -90,10 +95,42 @@ phone_recognizer = PatternRecognizer(
     name="HighConfidencePhoneRecognizer",
 )
 
+# 6. High-Confidence US SSN Recognizer (ensures bare SSNs exceed 0.80 threshold)
+SSN_PATTERNS = [
+    Pattern(
+        name="us_ssn_dashed",
+        regex=r"\b(?!000|666|9\d{2})\d{3}-(?!00)\d{2}-(?!0000)\d{4}\b",
+        score=0.85,
+    ),
+]
+
+ssn_recognizer = PatternRecognizer(
+    supported_entity="US_SSN",
+    patterns=SSN_PATTERNS,
+    name="HighConfidenceSsnRecognizer",
+)
+
+# 7. Medical / Health Condition & Prescription Recognizer
+MEDICAL_PATTERNS = [
+    Pattern(
+        name="medical_diagnosis_or_rx",
+        regex=r"(?i)\b(?:diagnosis|diagnosed\s+with|prescribed|prescription|medical\s+condition|patient\s+id|mrn)\s*:?\s*[A-Za-z0-9][A-Za-z0-9\s-]{2,40}\b",
+        score=0.85,
+    ),
+]
+
+medical_recognizer = PatternRecognizer(
+    supported_entity="MEDICAL_RECORD",
+    patterns=MEDICAL_PATTERNS,
+    name="MedicalRecordRecognizer",
+)
+
 CUSTOM_RECOGNIZERS = [
     salary_recognizer,
     contract_recognizer,
     performance_recognizer,
     account_recognizer,
     phone_recognizer,
+    ssn_recognizer,
+    medical_recognizer,
 ]

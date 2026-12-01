@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import uuid
 from pathlib import Path
@@ -9,10 +10,11 @@ from app.core.database import AsyncSessionLocal
 from app.models.chunk import Chunk
 from app.models.document import Document
 from app.models.redaction_log import RedactionLog
-from app.services.chunking import ChunkData, chunk_segments
+from app.services.chunking import chunk_segments
 from app.services.extractors import get_extractor
+from app.services.extractors.base import ExtractedSegment
 from app.services.indexing import elasticsearch_service, embedding_service, qdrant_service
-from app.services.redaction import DocumentRedactionContext, redaction_engine
+from app.services.redaction import DocumentRedactionContext, RedactionLogEntry, redaction_engine
 
 logger = logging.getLogger(__name__)
 UPLOAD_DIR = Path("uploads")
@@ -34,84 +36,154 @@ async def _mark_processing(document: Document, db: AsyncSession) -> None:
     await db.refresh(document)
 
 
-def _extract_chunks(
+def _redact_segments(
+    document_id: uuid.UUID,
+    raw_segments: list[ExtractedSegment],
+) -> tuple[list[ExtractedSegment], dict[int, list[RedactionLogEntry]]]:
+    """Redact full segments and section headers before chunking."""
+    context = DocumentRedactionContext(document_id=document_id)
+    redacted_segments: list[ExtractedSegment] = []
+    segment_logs: dict[int, list[RedactionLogEntry]] = {}
+
+    for seg in raw_segments:
+        clean_text = seg.text.replace("\x00", "").strip()
+        if not clean_text:
+            continue
+
+        redacted_text, logs = redaction_engine.redact(text=clean_text, context=context)
+
+        redacted_section = seg.section
+        if seg.section:
+            clean_section = seg.section.replace("\x00", "").strip()
+            if clean_section:
+                redacted_section, section_logs = redaction_engine.redact(text=clean_section, context=context)
+                logs.extend(section_logs)
+
+        seg_idx = len(redacted_segments)
+        segment_logs[seg_idx] = logs
+        redacted_segments.append(
+            ExtractedSegment(
+                text=redacted_text,
+                page_number=seg.page_number,
+                section=redacted_section,
+            )
+        )
+
+    return redacted_segments, segment_logs
+
+
+def _map_redaction_logs(
+    document_id: uuid.UUID,
+    db_chunks: list[Chunk],
+    chunks_by_segment: dict[int, list[Chunk]],
+    segment_logs: dict[int, list[RedactionLogEntry]],
+) -> list[RedactionLog]:
+    """Map segment-level redaction entries to the chunk containing each placeholder."""
+    db_logs: list[RedactionLog] = []
+    for seg_idx, entries in segment_logs.items():
+        seg_chunks = chunks_by_segment.get(seg_idx, [])
+        fallback_chunk_id = seg_chunks[0].id if seg_chunks else (db_chunks[0].id if db_chunks else None)
+
+        for entry in entries:
+            matched_chunk_id = fallback_chunk_id
+            for ch in seg_chunks:
+                c_start = ch.char_start if ch.char_start is not None else 0
+                c_end = ch.char_end if ch.char_end is not None else 0
+                if c_start <= entry.redacted_start < c_end:
+                    matched_chunk_id = ch.id
+                    break
+
+            db_logs.append(
+                RedactionLog(
+                    document_id=document_id,
+                    chunk_id=matched_chunk_id,
+                    entity_type=entry.entity_type,
+                    placeholder=entry.placeholder,
+                    confidence_score=entry.confidence_score,
+                    start_char=entry.start_char,
+                    end_char=entry.end_char,
+                )
+            )
+    return db_logs
+
+
+def _extract_redact_and_chunk(
     document: Document,
     file_path: Path,
     chunk_size: int,
     chunk_overlap: int,
-) -> list[ChunkData]:
+) -> tuple[list[Chunk], list[RedactionLog]]:
+    """
+    Extract segments, redact PII on full segments AND section headers BEFORE chunking
+    (preventing cross-boundary entity leakage), then split into chunks and map redaction logs.
+    """
     if not file_path.exists():
         raise FileNotFoundError(f"File not found on disk at '{file_path}'")
 
     ext = Path(document.original_name).suffix.lower()
-    segments = get_extractor(ext).extract(file_path)
-    if not segments:
+    raw_segments = get_extractor(ext).extract(file_path)
+    if not raw_segments:
         raise ValueError(f"No extractable text found in '{document.original_name}'")
 
-    chunks = chunk_segments(
-        segments=segments,
+    redacted_segments, segment_logs = _redact_segments(document.id, raw_segments)
+    if not redacted_segments:
+        raise ValueError(f"No extractable text found in '{document.original_name}'")
+
+    chunk_data_list = chunk_segments(
+        segments=redacted_segments,
         chunk_size=chunk_size,
         chunk_overlap=chunk_overlap,
     )
-    if not chunks:
+    if not chunk_data_list:
         raise ValueError("Document produced 0 chunks after text extraction")
-    return chunks
 
-
-def _redact_chunks(
-    document_id: uuid.UUID,
-    chunks: list[ChunkData],
-) -> tuple[list[Chunk], list[RedactionLog]]:
-    context = DocumentRedactionContext(document_id=document_id)
     db_chunks: list[Chunk] = []
-    db_logs: list[RedactionLog] = []
+    chunks_by_segment: dict[int, list[Chunk]] = {}
 
-    for chunk in chunks:
-        chunk_id = uuid.uuid4()
-        redacted_text, logs = redaction_engine.redact(text=chunk.text, context=context)
-        db_chunks.append(
-            Chunk(
-                id=chunk_id,
-                document_id=document_id,
-                chunk_index=chunk.chunk_index,
-                text_redacted=redacted_text,
-                page_number=chunk.page_number,
-                section=chunk.section,
-                char_start=chunk.char_start,
-                char_end=chunk.char_end,
-                token_count=chunk.token_count,
-            )
+    for c_data in chunk_data_list:
+        chunk_model = Chunk(
+            id=uuid.uuid4(),
+            document_id=document.id,
+            chunk_index=c_data.chunk_index,
+            text_redacted=c_data.text,
+            page_number=c_data.page_number,
+            section=c_data.section,
+            char_start=c_data.char_start,
+            char_end=c_data.char_end,
+            token_count=c_data.token_count,
         )
-        db_logs.extend(
-            RedactionLog(
-                document_id=document_id,
-                chunk_id=chunk_id,
-                entity_type=entry.entity_type,
-                placeholder=entry.placeholder,
-                confidence_score=entry.confidence_score,
-                start_char=entry.start_char,
-                end_char=entry.end_char,
-            )
-            for entry in logs
-        )
+        db_chunks.append(chunk_model)
+        chunks_by_segment.setdefault(c_data.segment_index, []).append(chunk_model)
 
+    db_logs = _map_redaction_logs(document.id, db_chunks, chunks_by_segment, segment_logs)
     return db_chunks, db_logs
 
 
-async def _index_chunks(chunks: list[Chunk]) -> None:
+async def _index_chunks(chunks: list[Chunk], department: str) -> None:
     if not chunks:
         return
     texts = [chunk.text_redacted for chunk in chunks]
-    vectors = embedding_service.embed_texts(texts)
-    await qdrant_service.upsert_chunks(chunks=chunks, vectors=vectors)
-    await elasticsearch_service.index_chunks(chunks=chunks)
+    vectors = await asyncio.to_thread(embedding_service.embed_texts, texts)
+    await qdrant_service.upsert_chunks(chunks=chunks, vectors=vectors, department=department)
+    await elasticsearch_service.index_chunks(chunks=chunks, department=department)
     for chunk in chunks:
         chunk.embedding_id = str(chunk.id)
 
 
+async def _cleanup_external_indexes(document_id: uuid.UUID) -> None:
+    try:
+        await qdrant_service.delete_document_chunks(document_id)
+    except Exception as err:
+        logger.warning("Cleanup of Qdrant chunks failed for document %s: %s", document_id, err)
+    try:
+        await elasticsearch_service.delete_document_chunks(document_id)
+    except Exception as err:
+        logger.warning("Cleanup of Elasticsearch chunks failed for document %s: %s", document_id, err)
+
+
 async def _mark_failed(document_id: uuid.UUID, error: Exception, db: AsyncSession) -> None:
     await db.rollback()
-    stmt = select(Document).where(Document.id == document_id)
+    stmt = select(Document).where(Document.id == document_id, Document.deleted_at.is_(None))
     result = await db.execute(stmt)
     document = result.scalar_one_or_none()
     if document is not None:
@@ -128,13 +200,8 @@ async def ingest_document(
     chunk_overlap: int = 150,
 ) -> Document:
     """
-    Execute the document extraction and chunking ingestion pipeline.
-
-    1. Transition document status to 'processing'.
-    2. Extract text segments based on file type.
-    3. Generate chunks preserving page/section metadata.
-    4. Persist chunks to the PostgreSQL 'chunks' table.
-    5. Update document status to 'indexed' with chunk_count.
+    Execute the document extraction, PII redaction (segment-level before chunking),
+    chunking, embedding, and dual-index ingestion pipeline.
     """
     document = await _get_document(document_id, db)
 
@@ -142,36 +209,52 @@ async def ingest_document(
     await _mark_processing(document, db)
 
     file_path = upload_dir / document.filename
+    raw_dept = (document.tags or {}).get("department")
+    department = str(raw_dept) if isinstance(raw_dept, str) and raw_dept.strip() else "General"
 
     try:
-        # Steps 2–3: Extract and chunk text, then redact chunks.
-        chunks = _extract_chunks(document, file_path, chunk_size, chunk_overlap)
-        db_chunks, db_logs = _redact_chunks(document.id, chunks)
+        # Steps 2-4: Extract, redact full segments & headers, then chunk (offloaded from event loop)
+        db_chunks, db_logs = await asyncio.to_thread(
+            _extract_redact_and_chunk,
+            document,
+            file_path,
+            chunk_size,
+            chunk_overlap,
+        )
 
-        # Step 5: Generate embeddings and index redacted chunks in Qdrant
-        await _index_chunks(db_chunks)
+        # Step 5: Generate embeddings and index redacted chunks in Qdrant & Elasticsearch
+        await _index_chunks(db_chunks, department=department)
+
+        # Guard against concurrent deletion during extraction/indexing
+        fresh_doc_res = await db.execute(select(Document).where(Document.id == document_id))
+        fresh_doc = fresh_doc_res.scalar_one_or_none()
+        if fresh_doc is None or fresh_doc.deleted_at is not None:
+            await _cleanup_external_indexes(document_id)
+            raise ValueError(f"Document '{document_id}' was deleted during ingestion")
 
         db.add_all(db_chunks)
         if db_logs:
             db.add_all(db_logs)
 
         # Step 6: Mark document as indexed
-        document.status = "indexed"
-        document.chunk_count = len(chunks)
-        document.error_message = None
+        fresh_doc.status = "indexed"
+        fresh_doc.chunk_count = len(db_chunks)
+        fresh_doc.error_message = None
 
         await db.commit()
-        await db.refresh(document)
+        await db.refresh(fresh_doc)
         logger.info(
-            "Document %s successfully indexed with %d chunks and %d redactions",
+            "Document %s successfully indexed with %d chunks and %d redactions (dept=%s)",
             document_id,
-            len(chunks),
+            len(db_chunks),
             len(db_logs),
+            department,
         )
-        return document
+        return fresh_doc
 
     except Exception as err:
         logger.exception("Ingestion failed for document %s: %s", document_id, err)
+        await _cleanup_external_indexes(document_id)
         await _mark_failed(document_id, err, db)
         raise
 

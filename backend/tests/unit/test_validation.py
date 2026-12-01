@@ -1,10 +1,20 @@
 import io
+import zipfile
 
 import pytest
 from fastapi import HTTPException, UploadFile
+from starlette.datastructures import Headers
 
 from app.core.config import settings
 from app.services.validation import validate_uploaded_file
+
+
+def _build_minimal_docx_bytes() -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("[Content_Types].xml", '<?xml version="1.0"?><Types/>')
+        zf.writestr("word/document.xml", '<?xml version="1.0"?><document/>')
+    return buf.getvalue()
 
 
 @pytest.mark.asyncio
@@ -13,7 +23,7 @@ async def test_validate_valid_pdf() -> None:
     file = UploadFile(
         filename="report.pdf",
         file=io.BytesIO(content),
-        headers={"content-type": "application/pdf"},
+        headers=Headers({"content-type": "application/pdf"}),
     )
     result = await validate_uploaded_file(file)
     assert result.filename == "report.pdf"
@@ -24,11 +34,11 @@ async def test_validate_valid_pdf() -> None:
 
 @pytest.mark.asyncio
 async def test_validate_valid_docx() -> None:
-    content = b"PK\x03\x04sample docx content"
+    content = _build_minimal_docx_bytes()
     file = UploadFile(
         filename="contract.docx",
         file=io.BytesIO(content),
-        headers={"content-type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"},
+        headers=Headers({"content-type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}),
     )
     result = await validate_uploaded_file(file)
     assert result.filename == "contract.docx"
@@ -41,7 +51,7 @@ async def test_validate_valid_txt() -> None:
     file = UploadFile(
         filename="notes.txt",
         file=io.BytesIO(content),
-        headers={"content-type": "text/plain"},
+        headers=Headers({"content-type": "text/plain"}),
     )
     result = await validate_uploaded_file(file)
     assert result.filename == "notes.txt"
@@ -54,7 +64,7 @@ async def test_validate_unsupported_extension() -> None:
     file = UploadFile(
         filename="script.sh",
         file=io.BytesIO(content),
-        headers={"content-type": "text/plain"},
+        headers=Headers({"content-type": "text/plain"}),
     )
     with pytest.raises(HTTPException) as exc_info:
         await validate_uploaded_file(file)
@@ -68,7 +78,7 @@ async def test_validate_mismatched_magic_bytes() -> None:
     file = UploadFile(
         filename="fake.pdf",
         file=io.BytesIO(content),
-        headers={"content-type": "application/pdf"},
+        headers=Headers({"content-type": "application/pdf"}),
     )
     with pytest.raises(HTTPException) as exc_info:
         await validate_uploaded_file(file)
@@ -81,7 +91,7 @@ async def test_validate_empty_file() -> None:
     file = UploadFile(
         filename="empty.txt",
         file=io.BytesIO(b""),
-        headers={"content-type": "text/plain"},
+        headers=Headers({"content-type": "text/plain"}),
     )
     with pytest.raises(HTTPException) as exc_info:
         await validate_uploaded_file(file)
@@ -96,7 +106,7 @@ async def test_validate_oversized_file(monkeypatch: pytest.MonkeyPatch) -> None:
     file = UploadFile(
         filename="large.pdf",
         file=io.BytesIO(oversized_content),
-        headers={"content-type": "application/pdf"},
+        headers=Headers({"content-type": "application/pdf"}),
     )
     with pytest.raises(HTTPException) as exc_info:
         await validate_uploaded_file(file)

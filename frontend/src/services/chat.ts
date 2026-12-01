@@ -1,5 +1,9 @@
 import type { SourceCitation } from '../types/chat';
-import { getStoredToken } from './api';
+import {
+  attemptSessionRefresh,
+  buildAuthHeaders,
+  extractErrorMessage,
+} from './api';
 
 interface StreamCallbacks {
   onMetadata?: (data: {
@@ -17,24 +21,72 @@ interface StreamCallbacks {
   onError?: (error: Error) => void;
 }
 
+function processSseBlock(block: string, callbacks: StreamCallbacks): void {
+  if (!block.trim()) return;
+
+  let eventType = 'message';
+  const dataLines: string[] = [];
+
+  for (const line of block.split('\n')) {
+    if (line.startsWith('event:')) {
+      eventType = line.slice(6).trim();
+    } else if (line.startsWith('data:')) {
+      dataLines.push(line.slice(5).trimStart());
+    }
+  }
+
+  if (dataLines.length === 0) return;
+  const dataStr = dataLines.join('\n');
+
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = JSON.parse(dataStr) as Record<string, unknown>;
+  } catch {
+    return;
+  }
+
+  if (eventType === 'metadata' && Array.isArray(parsed.sources)) {
+    callbacks.onMetadata?.(
+      parsed as unknown as {
+        query_id: string;
+        sources: SourceCitation[];
+        confidence_score: number | null;
+      }
+    );
+  } else if (eventType === 'token' && typeof parsed.token === 'string') {
+    callbacks.onToken?.(parsed.token);
+  } else if (eventType === 'refusal' && typeof parsed.answer === 'string') {
+    callbacks.onRefusal?.(
+      parsed as unknown as {
+        query_id: string;
+        answer: string;
+        refusal_reason: string;
+      }
+    );
+  } else if (eventType === 'done') {
+    callbacks.onDone?.(
+      parsed as unknown as { finish_reason: string; latency_ms: number }
+    );
+  } else if (eventType === 'error') {
+    const detail =
+      typeof parsed.detail === 'string'
+        ? parsed.detail
+        : 'Streaming generation failed';
+    callbacks.onError?.(new Error(detail));
+  }
+}
+
 export async function streamQuery(
   query: string,
   callbacks: StreamCallbacks,
   signal?: AbortSignal,
-  topK = 5
+  topK = 5,
+  allowRefresh = true
 ): Promise<void> {
-  const token = getStoredToken();
-  const headers = new Headers({
-    'Content-Type': 'application/json',
-  });
-
-  if (token) {
-    headers.set('Authorization', `Bearer ${token}`);
-  }
-
   const response = await fetch('/api/v1/query/stream', {
     method: 'POST',
-    headers,
+    headers: buildAuthHeaders('POST'),
+    credentials: 'include',
     body: JSON.stringify({
       query,
       options: {
@@ -45,12 +97,16 @@ export async function streamQuery(
     signal,
   });
 
-  if (!response.ok) {
-    if (response.status === 401) {
-      window.location.href = '/login';
+  if (response.status === 401 && allowRefresh) {
+    const refreshed = await attemptSessionRefresh();
+    if (refreshed) {
+      return streamQuery(query, callbacks, signal, topK, false);
     }
-    const errText = await response.text();
-    throw new Error(errText || 'Streaming query failed');
+  }
+
+  if (!response.ok) {
+    const detail = await extractErrorMessage(response);
+    throw new Error(detail);
   }
 
   if (!response.body) {
@@ -66,46 +122,28 @@ export async function streamQuery(
       const { done, value } = await reader.read();
       if (done) break;
 
-      buffer += decoder.decode(value, { stream: true });
+      buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
       const blocks = buffer.split('\n\n');
-      buffer = blocks.pop() || '';
+      buffer = blocks.pop() ?? '';
 
       for (const block of blocks) {
-        if (!block.trim()) continue;
-
-        let eventType = 'message';
-        let dataStr = '';
-
-        const lines = block.split('\n');
-        for (const line of lines) {
-          if (line.startsWith('event: ')) {
-            eventType = line.replace('event: ', '').trim();
-          } else if (line.startsWith('data: ')) {
-            dataStr = line.replace('data: ', '').trim();
-          }
-        }
-
-        if (!dataStr) continue;
-
-        try {
-          const parsed = JSON.parse(dataStr);
-          if (eventType === 'metadata' && callbacks.onMetadata) {
-            callbacks.onMetadata(parsed);
-          } else if (eventType === 'token' && callbacks.onToken) {
-            callbacks.onToken(parsed.token);
-          } else if (eventType === 'refusal' && callbacks.onRefusal) {
-            callbacks.onRefusal(parsed);
-          } else if (eventType === 'done' && callbacks.onDone) {
-            callbacks.onDone(parsed);
-          }
-        } catch {
-          // ignore incomplete JSON fragments
-        }
+        processSseBlock(block, callbacks);
       }
     }
+
+    buffer += decoder.decode().replace(/\r\n/g, '\n');
+    if (buffer.trim()) {
+      processSseBlock(buffer, callbacks);
+    }
   } catch (err: unknown) {
-    if (callbacks.onError && err instanceof Error) {
-      callbacks.onError(err);
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      return;
+    }
+    const error = err instanceof Error ? err : new Error(String(err));
+    if (callbacks.onError) {
+      callbacks.onError(error);
+    } else {
+      throw error;
     }
   } finally {
     reader.releaseLock();

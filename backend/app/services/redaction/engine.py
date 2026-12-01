@@ -1,7 +1,6 @@
 from decimal import Decimal
 
-from presidio_analyzer import AnalyzerEngine, RecognizerRegistry
-from presidio_anonymizer import AnonymizerEngine
+from presidio_analyzer import AnalyzerEngine, RecognizerRegistry, RecognizerResult
 
 from app.core.config import settings
 from app.services.redaction.placeholder import (
@@ -9,6 +8,27 @@ from app.services.redaction.placeholder import (
     RedactionLogEntry,
 )
 from app.services.redaction.recognizers import CUSTOM_RECOGNIZERS
+
+
+def _resolve_overlaps(results: list[RecognizerResult]) -> list[RecognizerResult]:
+    """
+    Resolve overlapping/nested entity spans deterministically by preferring:
+    1. Highest confidence score
+    2. Longest span length
+    3. Earliest start offset
+    Returns non-overlapping spans sorted left-to-right.
+    """
+    ranked = sorted(
+        results,
+        key=lambda r: (-r.score, -(r.end - r.start), r.start),
+    )
+    selected: list[RecognizerResult] = []
+    for candidate in ranked:
+        if any(not (candidate.end <= existing.start or candidate.start >= existing.end) for existing in selected):
+            continue
+        selected.append(candidate)
+
+    return sorted(selected, key=lambda r: r.start)
 
 
 class RedactionEngine:
@@ -25,7 +45,6 @@ class RedactionEngine:
             registry.add_recognizer(recognizer)
 
         self.analyzer = AnalyzerEngine(registry=registry)
-        self.anonymizer = AnonymizerEngine()
 
     def redact(
         self,
@@ -33,8 +52,8 @@ class RedactionEngine:
         context: DocumentRedactionContext,
     ) -> tuple[str, list[RedactionLogEntry]]:
         """
-        Analyze text, replace detected entities with deterministic per-document placeholders,
-        and generate redaction log records.
+        Analyze text, resolve overlapping spans, replace detected entities with deterministic
+        per-document placeholders in a single left-to-right pass, and generate redaction logs.
         """
         if not text.strip():
             return text, []
@@ -49,18 +68,31 @@ class RedactionEngine:
         if not results:
             return text, []
 
-        # 2. Sort results from end to beginning so character offset replacements don't shift positions
-        sorted_results = sorted(results, key=lambda r: r.start, reverse=True)
+        # 2. Resolve overlapping/nested spans before replacement
+        resolved = _resolve_overlaps(results)
 
-        redacted_chars = list(text)
+        # 3. Build redacted string left-to-right with exact redacted offsets
+        parts: list[str] = []
         log_entries: list[RedactionLogEntry] = []
+        cursor = 0
+        redacted_len = 0
 
-        for res in sorted_results:
+        for res in resolved:
+            if res.start < cursor:
+                continue
+
+            unchanged = text[cursor : res.start]
+            if unchanged:
+                parts.append(unchanged)
+                redacted_len += len(unchanged)
+
             raw_entity_text = text[res.start : res.end]
             placeholder = context.get_or_create_placeholder(res.entity_type, raw_entity_text)
 
-            # Replace entity slice in character list
-            redacted_chars[res.start : res.end] = list(placeholder)
+            redacted_start = redacted_len
+            parts.append(placeholder)
+            redacted_len += len(placeholder)
+            redacted_end = redacted_len
 
             log_entries.append(
                 RedactionLogEntry(
@@ -69,13 +101,16 @@ class RedactionEngine:
                     confidence_score=Decimal(f"{res.score:.4f}"),
                     start_char=res.start,
                     end_char=res.end,
+                    redacted_start=redacted_start,
+                    redacted_end=redacted_end,
                 )
             )
+            cursor = res.end
 
-        # Reverse logs back to natural reading order (start to end)
-        log_entries.reverse()
+        if cursor < len(text):
+            parts.append(text[cursor:])
 
-        return "".join(redacted_chars), log_entries
+        return "".join(parts), log_entries
 
 
 # Global singleton instance

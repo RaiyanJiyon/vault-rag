@@ -1,29 +1,36 @@
 import json
+import logging
 import time
 import uuid
 from collections.abc import AsyncIterator
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request, status
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.core.dependencies import get_current_user
-from app.models.document import Document
-from app.models.user import User
+from app.core.dependencies import CurrentUser
+from app.core.permissions import get_allowed_departments
 from app.schemas.query import QueryRequest, QueryResponse, SourceCitationResponse
 from app.services.audit import AuditAction, AuditEventData, record_audit_event
-from app.services.guardrails import sensitive_query_guard
+from app.services.guardrails import (
+    DEFAULT_REFUSAL_MESSAGE,
+    REFUSAL_REASON_SENSITIVE,
+    contains_sensitive_leak,
+    sensitive_query_guard,
+)
 from app.services.rag import (
     build_rag_prompt,
     calculate_confidence_score,
     ollama_service,
     rag_pipeline,
 )
+from app.services.rag.pipeline import INSUFFICIENT_CONTEXT_ANSWER, resolve_authorized_documents
 from app.services.retrieval import retriever_service
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
@@ -36,11 +43,15 @@ router = APIRouter()
 async def submit_query(
     payload: QueryRequest,
     request: Request,
-    current_user: Annotated[User, Depends(get_current_user)],
+    current_user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> QueryResponse:
-    """Submit a question and receive a grounded RAG answer with source citations."""
-    # 1. Audit event: QUERY_SUBMITTED
+    """Submit a question and receive a grounded, department-isolated RAG answer with citations."""
+    allowed_departments = get_allowed_departments(current_user)
+
+    # 1. Audit event: QUERY_SUBMITTED (redact raw query text when sensitive guard matches)
+    pre_guard = sensitive_query_guard.evaluate(payload.query)
+    logged_query = "[REDACTED_SENSITIVE_QUERY]" if pre_guard.is_sensitive else payload.query
     await record_audit_event(
         db=db,
         event_data=AuditEventData(
@@ -48,7 +59,7 @@ async def submit_query(
             actor_id=current_user.id,
             actor_email=current_user.email,
             request_metadata={
-                "query": payload.query,
+                "query": logged_query,
                 "options": payload.options.model_dump(),
             },
             success=True,
@@ -56,13 +67,27 @@ async def submit_query(
         request=request,
     )
 
-    # 2. Execute RAG pipeline
-    result = await rag_pipeline.execute(
-        query=payload.query,
-        db=db,
-        top_k=payload.options.top_k,
-        strategy=payload.options.retrieval_strategy,
-    )
+    # 2. Execute RAG pipeline with department RBAC
+    try:
+        result = await rag_pipeline.execute(
+            query=payload.query,
+            db=db,
+            top_k=payload.options.top_k,
+            strategy=payload.options.retrieval_strategy,
+            allowed_departments=allowed_departments,
+        )
+    except httpx.TimeoutException as err:
+        logger.warning("RAG pipeline timed out: %s", err)
+        raise HTTPException(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            detail="Inference service timed out. Please try again.",
+        ) from err
+    except httpx.HTTPError as err:
+        logger.error("RAG upstream HTTP failure: %s", err)
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Upstream retrieval or inference service unavailable.",
+        ) from err
 
     # 3. Audit event: RESPONSE_GENERATED
     await record_audit_event(
@@ -113,12 +138,16 @@ async def submit_query(
 async def submit_query_stream(
     payload: QueryRequest,
     request: Request,
-    current_user: Annotated[User, Depends(get_current_user)],
+    current_user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> StreamingResponse:
-    """Stream RAG response tokens via Server-Sent Events (SSE)."""
+    """Stream department-isolated RAG response tokens via Server-Sent Events (SSE)."""
     query_id = str(uuid.uuid4())
     start_time = time.perf_counter()
+    allowed_departments = get_allowed_departments(current_user)
+
+    pre_guard = sensitive_query_guard.evaluate(payload.query)
+    logged_query = "[REDACTED_SENSITIVE_QUERY]" if pre_guard.is_sensitive else payload.query
 
     # Record QUERY_SUBMITTED
     await record_audit_event(
@@ -128,7 +157,7 @@ async def submit_query_stream(
             actor_id=current_user.id,
             actor_email=current_user.email,
             request_metadata={
-                "query": payload.query,
+                "query": logged_query,
                 "options": payload.options.model_dump(),
                 "query_id": query_id,
             },
@@ -139,70 +168,161 @@ async def submit_query_stream(
     await db.commit()
 
     async def event_generator() -> AsyncIterator[str]:
-        # 1. Guardrail check
-        guard_result = sensitive_query_guard.evaluate(payload.query)
-        if guard_result.is_sensitive:
+        # 1. Input Guardrail check
+        if pre_guard.is_sensitive:
+            refusal_msg = pre_guard.refusal_message or DEFAULT_REFUSAL_MESSAGE
             refusal_data = json.dumps(
                 {
                     "query_id": query_id,
-                    "answer": guard_result.refusal_message or "This information is confidential.",
-                    "refusal_reason": guard_result.refusal_reason,
+                    "answer": refusal_msg,
+                    "refusal_reason": pre_guard.refusal_reason,
                     "is_refusal": True,
                 }
+            )
+            await record_audit_event(
+                db=db,
+                event_data=AuditEventData(
+                    action_type=AuditAction.RESPONSE_GENERATED,
+                    actor_id=current_user.id,
+                    actor_email=current_user.email,
+                    response_metadata={
+                        "query_id": query_id,
+                        "confidence_score": None,
+                        "is_refusal": True,
+                        "refusal_reason": pre_guard.refusal_reason,
+                    },
+                    source_refs=[],
+                    success=True,
+                ),
+                request=request,
             )
             yield f"event: refusal\ndata: {refusal_data}\n\n"
             yield f"event: done\ndata: {json.dumps({'finish_reason': 'refusal', 'latency_ms': 1})}\n\n"
             return
 
-        # 2. Retrieval
-        strat = payload.options.retrieval_strategy
-        if strat == "semantic":
-            chunks = await retriever_service.retrieve_semantic(payload.query, top_k=payload.options.top_k)
-        elif strat == "keyword":
-            chunks = await retriever_service.retrieve_keyword(payload.query, top_k=payload.options.top_k)
-        else:
-            chunks = await retriever_service.retrieve_hybrid(payload.query, top_k=payload.options.top_k)
+        try:
+            # 2. RBAC-scoped Retrieval
+            strat = payload.options.retrieval_strategy
+            if strat == "semantic":
+                raw_chunks = await retriever_service.retrieve_semantic(
+                    payload.query,
+                    top_k=payload.options.top_k,
+                    allowed_departments=allowed_departments,
+                )
+            elif strat == "keyword":
+                raw_chunks = await retriever_service.retrieve_keyword(
+                    payload.query,
+                    top_k=payload.options.top_k,
+                    allowed_departments=allowed_departments,
+                )
+            else:
+                raw_chunks = await retriever_service.retrieve_hybrid(
+                    payload.query,
+                    top_k=payload.options.top_k,
+                    allowed_departments=allowed_departments,
+                )
 
-        # 3. Filename enrichment
-        doc_ids = {uuid.UUID(c.document_id) for c in chunks if c.document_id}
-        doc_filename_map: dict[str, str] = {}
-        if doc_ids:
-            stmt = select(Document.id, Document.original_name).where(Document.id.in_(doc_ids))
-            result = await db.execute(stmt)
-            for row in result.all():
-                doc_filename_map[str(row[0])] = row[1]
+            # 3. Authorized document resolution (filters soft-deleted, non-indexed, & unauthorized)
+            chunks, doc_filename_map = await resolve_authorized_documents(
+                raw_chunks,
+                db=db,
+                allowed_departments=allowed_departments,
+            )
 
-        sources_payload = [
-            {
-                "document_id": c.document_id,
-                "document_filename": doc_filename_map.get(c.document_id, "unknown_document"),
-                "chunk_index": c.chunk_index,
-                "page_number": c.page_number,
-                "section": c.section,
-                "relevance_score": c.score,
-            }
-            for c in chunks
-        ]
-        confidence = calculate_confidence_score(payload.query, chunks)
+            sources_payload = [
+                {
+                    "document_id": c.document_id,
+                    "document_filename": doc_filename_map[c.document_id],
+                    "chunk_index": c.chunk_index,
+                    "page_number": c.page_number,
+                    "section": c.section,
+                    "relevance_score": c.score,
+                }
+                for c in chunks
+            ]
+            confidence = calculate_confidence_score(payload.query, chunks)
 
-        metadata_event = json.dumps(
-            {
-                "query_id": query_id,
-                "sources": sources_payload,
-                "confidence_score": confidence,
-                "is_refusal": False,
-            }
-        )
-        yield f"event: metadata\ndata: {metadata_event}\n\n"
+            metadata_event = json.dumps(
+                {
+                    "query_id": query_id,
+                    "sources": sources_payload,
+                    "confidence_score": confidence,
+                    "is_refusal": False,
+                }
+            )
+            yield f"event: metadata\ndata: {metadata_event}\n\n"
 
-        # 4. Stream LLM tokens
-        prompt = build_rag_prompt(payload.query, chunks)
-        full_answer_parts: list[str] = []
-        async for token in ollama_service.generate_stream(prompt):
-            full_answer_parts.append(token)
-            yield f"event: token\ndata: {json.dumps({'token': token})}\n\n"
+            # Short-circuit without invoking LLM if no authorized context exists
+            if not chunks:
+                yield f"event: token\ndata: {json.dumps({'token': INSUFFICIENT_CONTEXT_ANSWER})}\n\n"
+                total_latency_ms = round((time.perf_counter() - start_time) * 1000)
+                await record_audit_event(
+                    db=db,
+                    event_data=AuditEventData(
+                        action_type=AuditAction.RESPONSE_GENERATED,
+                        actor_id=current_user.id,
+                        actor_email=current_user.email,
+                        response_metadata={
+                            "query_id": query_id,
+                            "confidence_score": 0,
+                            "is_refusal": False,
+                        },
+                        source_refs=[],
+                        success=True,
+                    ),
+                    request=request,
+                )
+                yield f"event: done\ndata: {json.dumps({'finish_reason': 'stop', 'latency_ms': total_latency_ms})}\n\n"
+                return
 
-        total_latency_ms = round((time.perf_counter() - start_time) * 1000)
-        yield f"event: done\ndata: {json.dumps({'finish_reason': 'stop', 'latency_ms': total_latency_ms})}\n\n"
+            # 4. Stream LLM tokens
+            prompt = build_rag_prompt(payload.query, chunks)
+            full_answer_parts: list[str] = []
+            async for token in ollama_service.generate_stream(prompt):
+                full_answer_parts.append(token)
+                yield f"event: token\ndata: {json.dumps({'token': token})}\n\n"
 
-    return StreamingResponse(event_generator(), media_type="text/event-stream")
+            full_answer = "".join(full_answer_parts)
+            leaked = contains_sensitive_leak(full_answer)
+            if leaked:
+                refusal_data = json.dumps(
+                    {
+                        "query_id": query_id,
+                        "answer": DEFAULT_REFUSAL_MESSAGE,
+                        "refusal_reason": REFUSAL_REASON_SENSITIVE,
+                        "is_refusal": True,
+                    }
+                )
+                yield f"event: refusal\ndata: {refusal_data}\n\n"
+
+            total_latency_ms = round((time.perf_counter() - start_time) * 1000)
+            await record_audit_event(
+                db=db,
+                event_data=AuditEventData(
+                    action_type=AuditAction.RESPONSE_GENERATED,
+                    actor_id=current_user.id,
+                    actor_email=current_user.email,
+                    response_metadata={
+                        "query_id": query_id,
+                        "confidence_score": None if leaked else confidence,
+                        "is_refusal": leaked,
+                        "refusal_reason": REFUSAL_REASON_SENSITIVE if leaked else None,
+                    },
+                    source_refs=[] if leaked else [{"document_id": s["document_id"], "chunk_index": s["chunk_index"]} for s in sources_payload],
+                    success=True,
+                ),
+                request=request,
+            )
+            yield f"event: done\ndata: {json.dumps({'finish_reason': 'refusal' if leaked else 'stop', 'latency_ms': total_latency_ms})}\n\n"
+        except Exception as err:
+            logger.exception("Streaming RAG error for query %s: %s", query_id, err)
+            yield f"event: error\ndata: {json.dumps({'detail': 'Streaming generation failed'})}\n\n"
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
+    )

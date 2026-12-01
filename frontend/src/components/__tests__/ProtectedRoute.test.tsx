@@ -14,7 +14,6 @@ describe('ProtectedRoute', () => {
   it('redirects unauthenticated users to /login', () => {
     mockedUseAuth.mockReturnValue({
       user: null,
-      token: null,
       isAuthenticated: false,
       isAdmin: false,
       isLoading: false,
@@ -45,7 +44,6 @@ describe('ProtectedRoute', () => {
   it('redirects non-admin users away from admin routes', () => {
     mockedUseAuth.mockReturnValue({
       user: { id: 'u1', email: 'user@vaultrag.io', role: 'user' },
-      token: 'mock-token',
       isAuthenticated: true,
       isAdmin: false,
       isLoading: false,
@@ -76,7 +74,6 @@ describe('ProtectedRoute', () => {
   it('renders protected content for authorized admins', () => {
     mockedUseAuth.mockReturnValue({
       user: { id: 'a1', email: 'admin@vaultrag.io', role: 'admin' },
-      token: 'mock-token',
       isAuthenticated: true,
       isAdmin: true,
       isLoading: false,

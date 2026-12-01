@@ -1,36 +1,40 @@
 import uuid
 from typing import Annotated
 
-from fastapi import Depends, HTTPException, status
-from fastapi.security import OAuth2PasswordBearer
+from fastapi import Depends, HTTPException, Request, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import decode_access_token
 from app.models.user import User
 
-oauth2_scheme = OAuth2PasswordBearer(
-    tokenUrl="/api/v1/auth/login",
-)
+bearer_scheme = HTTPBearer(auto_error=False)
+
+
+def extract_access_token(
+    request: Request,
+    credentials: HTTPAuthorizationCredentials | None,
+) -> str | None:
+    """Extract JWT access token from HttpOnly cookie first, falling back to Authorization Bearer header."""
+    cookie_token = request.cookies.get(settings.access_cookie_name)
+    if cookie_token:
+        return cookie_token
+    if credentials is not None and credentials.credentials:
+        return credentials.credentials
+    return None
 
 
 async def get_current_user(
-    token: Annotated[str, Depends(oauth2_scheme)],
+    request: Request,
     db: Annotated[AsyncSession, Depends(get_db)],
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)] = None,
 ) -> User:
     """
-    Get the current authenticated user based on the provided JWT access token.
-
-    Args:
-        token (str): The JWT access token.
-        db (AsyncSession): The database session.
-
-    Returns:
-        User: The authenticated user.
-
-    Raises:
-        HTTPException: If the token is invalid or the user does not exist.
+    Resolve the authenticated user from HttpOnly access cookie or Bearer token,
+    re-verifying live account existence and `is_active` status in PostgreSQL.
     """
     credentials_exception = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
@@ -38,13 +42,15 @@ async def get_current_user(
         headers={"WWW-Authenticate": "Bearer"},
     )
 
-    payload = decode_access_token(token)
+    token = extract_access_token(request, credentials)
+    if not token:
+        raise credentials_exception
 
+    payload = decode_access_token(token)
     if payload is None:
         raise credentials_exception
 
     subject = payload.get("sub")
-
     if not isinstance(subject, str):
         raise credentials_exception
 

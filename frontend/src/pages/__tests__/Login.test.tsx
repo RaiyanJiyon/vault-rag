@@ -18,7 +18,6 @@ describe('Login Page', () => {
     vi.clearAllMocks();
     mockedUseAuth.mockReturnValue({
       user: null,
-      token: null,
       isAuthenticated: false,
       isAdmin: false,
       isLoading: false,

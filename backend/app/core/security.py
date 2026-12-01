@@ -1,41 +1,81 @@
+import threading
+import time
+import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-import bcrypt
-from jose import JWTError, jwt
+import jwt
+from argon2 import PasswordHasher
+from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
 
 from app.core.config import settings
 
+# OWASP-aligned Argon2id password hasher (no 72-byte truncation limit)
+_password_hasher = PasswordHasher(
+    time_cost=3,
+    memory_cost=65536,
+    parallelism=4,
+    hash_len=32,
+    salt_len=16,
+)
+
+# Pre-computed dummy Argon2id hash used for constant-time missing-user login checks
+DUMMY_PASSWORD_HASH: str = _password_hasher.hash("vaultrag-timing-constant-dummy-password")
+
+# Single-process in-memory revocation registry mapping jti -> expiration unix timestamp
+_revoked_jtis: dict[str, float] = {}
+_revocation_lock = threading.Lock()
+
 
 def hash_password(password: str) -> str:
-    """
-    Hash a plaintext password using bcrypt.
-
-    Args:
-        password (str): The plaintext password to hash.
-
-    Returns:
-        str: The hashed password.
-    """
-    pwd_bytes = password.encode("utf-8")  # Convert the password to bytes
-    salt = bcrypt.gensalt()  # Generate a random salt
-    return bcrypt.hashpw(pwd_bytes, salt).decode("utf-8")  # Hash the password and return as string
+    """Hash a plaintext password using Argon2id."""
+    return _password_hasher.hash(password)
 
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
-    """
-    Verify a plaintext password against a hashed password.
+    """Verify a plaintext password against an Argon2id hash in constant time."""
+    if not plain_password or not hashed_password:
+        return False
+    try:
+        return _password_hasher.verify(hashed_password, plain_password)
+    except (VerifyMismatchError, InvalidHashError, VerificationError):
+        return False
 
-    Args:
-        plain_password (str): The plaintext password to verify.
-        hashed_password (str): The hashed password to compare against.
 
-    Returns:
-        bool: True if the passwords match, False otherwise.
-    """
-    pwd_bytes = plain_password.encode("utf-8")
-    hash_bytes = hashed_password.encode("utf-8")
-    return bcrypt.checkpw(pwd_bytes, hash_bytes)
+def needs_rehash(hashed_password: str) -> bool:
+    """Return True if an Argon2id hash should be upgraded to current parameters."""
+    try:
+        return _password_hasher.check_needs_rehash(hashed_password)
+    except Exception:
+        return False
+
+
+def revoke_token_jti(jti: str | None, exp_timestamp: float | int | None = None) -> None:
+    """Record a JWT ID (`jti`) as revoked until its expiration timestamp."""
+    if not jti:
+        return
+    now = time.time()
+    expiry = float(exp_timestamp) if exp_timestamp is not None else now + (settings.refresh_token_expire_days * 86400)
+    with _revocation_lock:
+        expired = [k for k, v in _revoked_jtis.items() if v <= now]
+        for k in expired:
+            del _revoked_jtis[k]
+        _revoked_jtis[jti] = expiry
+
+
+def is_token_revoked(jti: str | None) -> bool:
+    """Check whether a JWT ID (`jti`) has been revoked."""
+    if not jti:
+        return False
+    now = time.time()
+    with _revocation_lock:
+        exp = _revoked_jtis.get(jti)
+        if exp is None:
+            return False
+        if exp <= now:
+            del _revoked_jtis[jti]
+            return False
+        return True
 
 
 def _create_token(
@@ -43,20 +83,17 @@ def _create_token(
     token_type: str,
     expires_delta: timedelta,
 ) -> str:
-    """
-    Create a JWT token (access or refresh).
-
-    Args:
-        data (dict[str, Any]): The data to encode in the token.
-        token_type (str): The type of token ("access" or "refresh").
-        expires_delta (timedelta): The expiration time for the token.
-    """
+    """Create a signed JWT token (access or refresh) with standard registered claims."""
     now = datetime.now(UTC)
     payload = data.copy()
 
     payload.update(
         {
+            "jti": str(uuid.uuid4()),
+            "iss": settings.jwt_issuer,
+            "aud": settings.jwt_audience,
             "iat": now,
+            "nbf": now,
             "exp": now + expires_delta,
             "type": token_type,
         }
@@ -70,20 +107,12 @@ def _create_token(
 
 
 def create_access_token(data: dict[str, Any], expires_delta: timedelta | None = None) -> str:
-    """
-    Create a JWT access token.
-
-    Args:
-        data (dict[str, Any]): The data to encode in the token.
-        expires_delta (timedelta | None): Optional expiration time for the token.
-
-    Returns:
-        str: The encoded JWT access token.
-    """
+    """Create a short-lived JWT access token."""
+    ttl = expires_delta if expires_delta is not None else timedelta(minutes=settings.access_token_expire_minutes)
     return _create_token(
         data=data,
         token_type="access",
-        expires_delta=expires_delta or timedelta(minutes=1440),
+        expires_delta=ttl,
     )
 
 
@@ -91,52 +120,52 @@ def create_refresh_token(
     data: dict[str, Any],
     expires_delta: timedelta | None = None,
 ) -> str:
-    """
-    Create a JWT refresh token.
-
-    Args:
-        data (dict[str, Any]): The data to encode in the token.
-        expires_delta (timedelta | None): Optional expiration time for the token.
-
-    Returns:
-        str: The encoded JWT refresh token.
-    """
+    """Create a JWT refresh token."""
+    ttl = expires_delta if expires_delta is not None else timedelta(days=settings.refresh_token_expire_days)
     return _create_token(
         data=data,
         token_type="refresh",
-        expires_delta=expires_delta or timedelta(days=7),
+        expires_delta=ttl,
     )
 
 
-def decode_access_token(token: str) -> dict[str, Any] | None:
-    """
-    Decode a JWT access token.
-
-    Args:
-        token (str): The JWT access token to decode.
-
-    Returns:
-        dict[str, Any]: The decoded data from the token.
-
-    Raises:
-        HTTPException: If the token is invalid or expired.
-    """
+def _decode_token(token: str, expected_type: str) -> dict[str, Any] | None:
+    """Decode and strictly validate a JWT token of the expected type."""
     try:
         secret_key = settings.jwt_secret_key.get_secret_value()
-
-        payload = jwt.decode(
+        payload: dict[str, Any] = jwt.decode(
             token,
             secret_key,
             algorithms=[settings.jwt_algorithm],
+            issuer=settings.jwt_issuer,
+            audience=settings.jwt_audience,
+            options={
+                "require": ["exp", "iat", "sub", "type"],
+            },
         )
 
-        if payload.get("type") != "access":
+        if payload.get("type") != expected_type:
             return None
 
-        if not payload.get("sub"):
+        sub = payload.get("sub")
+        if not isinstance(sub, str) or not sub:
+            return None
+
+        jti = payload.get("jti")
+        if isinstance(jti, str) and is_token_revoked(jti):
             return None
 
         return payload
 
-    except JWTError:
+    except jwt.InvalidTokenError:
         return None
+
+
+def decode_access_token(token: str) -> dict[str, Any] | None:
+    """Decode and validate a JWT access token. Returns payload dict or None if invalid/expired."""
+    return _decode_token(token, expected_type="access")
+
+
+def decode_refresh_token(token: str) -> dict[str, Any] | None:
+    """Decode and validate a JWT refresh token. Returns payload dict or None if invalid/expired."""
+    return _decode_token(token, expected_type="refresh")

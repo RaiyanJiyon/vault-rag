@@ -1,3 +1,6 @@
+import io
+import re
+import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -18,6 +21,10 @@ MAGIC_BYTES: dict[str, bytes] = {
     ".docx": b"PK\x03\x04",
 }
 
+MAX_DOCX_UNCOMPRESSED_BYTES = 200 * 1024 * 1024  # 200 MB zip-bomb ceiling
+READ_CHUNK_BYTES = 64 * 1024
+_CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]+")
+
 
 @dataclass(slots=True)
 class ValidatedFile:
@@ -27,14 +34,45 @@ class ValidatedFile:
     extension: str
 
 
+def sanitize_filename(raw_filename: str) -> str:
+    """Strip directory traversal components, control characters, and enforce safe length."""
+    base = Path(raw_filename.replace("\\", "/")).name
+    cleaned = _CONTROL_CHARS_RE.sub("", base).strip()
+    if not cleaned or cleaned in {".", ".."} or len(cleaned) > 255:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid filename",
+        )
+    return cleaned
+
+
+def _validate_docx_archive(data: bytes) -> None:
+    """Verify OOXML structure and enforce an uncompressed size limit against ZIP bombs."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            names = set(zf.namelist())
+            if "[Content_Types].xml" not in names or "word/document.xml" not in names:
+                raise HTTPException(
+                    status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+                    detail="File content does not match expected .DOCX archive structure",
+                )
+            total_uncompressed = sum(info.file_size for info in zf.infolist())
+            if total_uncompressed > MAX_DOCX_UNCOMPRESSED_BYTES:
+                raise HTTPException(
+                    status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                    detail="DOCX uncompressed content exceeds safety limit",
+                )
+    except zipfile.BadZipFile as err:
+        raise HTTPException(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail="File content does not match expected .DOCX signature",
+        ) from err
+
+
 async def validate_uploaded_file(file: UploadFile) -> ValidatedFile:
     """
-    Validate an uploaded file by extension, MIME type, magic bytes, and size limit.
-
-    Raises:
-        HTTPException(400): If filename is missing.
-        HTTPException(413): If file size exceeds maximum allowed size (50 MB).
-        HTTPException(415): If file extension, MIME type, or magic bytes are unsupported.
+    Validate an uploaded file by sanitized filename, extension, MIME type, magic bytes,
+    incremental chunked size limit, and format integrity.
     """
     if not file.filename:
         raise HTTPException(
@@ -42,8 +80,10 @@ async def validate_uploaded_file(file: UploadFile) -> ValidatedFile:
             detail="Filename is required",
         )
 
+    safe_filename = sanitize_filename(file.filename)
+
     # Validate file extension
-    ext = Path(file.filename).suffix.lower()
+    ext = Path(safe_filename).suffix.lower()
     if ext not in ALLOWED_EXTENSIONS:
         raise HTTPException(
             status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
@@ -52,40 +92,42 @@ async def validate_uploaded_file(file: UploadFile) -> ValidatedFile:
 
     expected_mime = ALLOWED_EXTENSIONS[ext]
 
-    # Validate MIME type header (allow text/plain variants like charset)
-    content_type = file.content_type or ""
-    if ext == ".txt" and not content_type.startswith("text/plain"):
+    # Validate MIME type header (allow text/plain with charset parameter)
+    content_type = (file.content_type or "").split(";")[0].strip().lower()
+    if content_type != expected_mime:
         raise HTTPException(
             status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
-            detail=f"Invalid MIME type '{content_type}' for '{ext}'. Expected '{expected_mime}'",
-        )
-    if ext in (".pdf", ".docx") and content_type != expected_mime:
-        raise HTTPException(
-            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
-            detail=f"Invalid MIME type '{content_type}' for '{ext}'. Expected '{expected_mime}'",
+            detail=f"Invalid MIME type '{file.content_type or ''}' for '{ext}'. Expected '{expected_mime}'",
         )
 
-    # Validate Magic Bytes
-    header = await file.read(8)
-    if ext in MAGIC_BYTES:
-        magic = MAGIC_BYTES[ext]
-        if not header.startswith(magic):
+    # Stream file incrementally so oversized uploads fail fast without unbounded RAM buffering
+    total_size = 0
+    chunks: list[bytes] = []
+    first_chunk = True
+
+    while chunk := await file.read(READ_CHUNK_BYTES):
+        total_size += len(chunk)
+        if total_size > settings.max_file_size_bytes:
             raise HTTPException(
-                status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
-                detail=f"File content does not match expected {ext.upper()} signature",
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                detail=f"File size ({total_size} bytes) exceeds maximum limit ({settings.max_file_size_bytes} bytes)",
             )
-    elif ext == ".txt":
-        # Check text is not binary data (no null bytes)
-        if b"\x00" in header:
+
+        if first_chunk:
+            first_chunk = False
+            if ext in MAGIC_BYTES and not chunk.startswith(MAGIC_BYTES[ext]):
+                raise HTTPException(
+                    status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+                    detail=f"File content does not match expected {ext.upper()} signature",
+                )
+
+        if ext == ".txt" and b"\x00" in chunk:
             raise HTTPException(
                 status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
                 detail="File contains binary data and is not a valid text file",
             )
 
-    # Validate File Size
-    # Read remaining content to calculate total size
-    remaining = await file.read()
-    total_size = len(header) + len(remaining)
+        chunks.append(chunk)
 
     if total_size == 0:
         raise HTTPException(
@@ -93,17 +135,13 @@ async def validate_uploaded_file(file: UploadFile) -> ValidatedFile:
             detail="Uploaded file is empty",
         )
 
-    if total_size > settings.max_file_size_bytes:
-        raise HTTPException(
-            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
-            detail=(f"File size ({total_size} bytes) exceeds maximum limit ({settings.max_file_size_bytes} bytes)"),
-        )
+    if ext == ".docx":
+        _validate_docx_archive(b"".join(chunks))
 
-    # Reset file pointer to beginning for subsequent reads
     await file.seek(0)
 
     return ValidatedFile(
-        filename=file.filename,
+        filename=safe_filename,
         file_size=total_size,
         mime_type=expected_mime,
         extension=ext,

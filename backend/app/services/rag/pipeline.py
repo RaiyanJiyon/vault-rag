@@ -3,15 +3,22 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.document import Document
-from app.services.guardrails import sensitive_query_guard
+from app.services.guardrails import (
+    DEFAULT_REFUSAL_MESSAGE,
+    REFUSAL_REASON_SENSITIVE,
+    contains_sensitive_leak,
+    sensitive_query_guard,
+)
 from app.services.rag.confidence import calculate_confidence_score
 from app.services.rag.llm import OllamaService, ollama_service
 from app.services.rag.prompt import build_rag_prompt
-from app.services.retrieval import RetrievalStrategy, RetrieverService, retriever_service
+from app.services.retrieval import RetrievalStrategy, RetrievedChunk, RetrieverService, retriever_service
+
+INSUFFICIENT_CONTEXT_ANSWER = "I cannot find sufficient information in the available documents to answer this question."
 
 
 @dataclass(slots=True)
@@ -35,8 +42,47 @@ class RAGResult:
     refusal_reason: str | None = None
 
 
+async def resolve_authorized_documents(
+    chunks: list[RetrievedChunk],
+    db: AsyncSession,
+    allowed_departments: list[str] | None = None,
+) -> tuple[list[RetrievedChunk], dict[str, str]]:
+    """
+    Resolve active, indexed, and department-authorized document filenames from PostgreSQL.
+    Excludes soft-deleted, non-indexed, or unauthorized documents as defense-in-depth.
+    """
+    doc_ids: set[uuid.UUID] = set()
+    for chunk in chunks:
+        if not chunk.document_id:
+            continue
+        try:
+            doc_ids.add(uuid.UUID(chunk.document_id))
+        except ValueError:
+            continue
+
+    doc_filename_map: dict[str, str] = {}
+    if doc_ids:
+        conditions = [
+            Document.id.in_(doc_ids),
+            Document.deleted_at.is_(None),
+            Document.status == "indexed",
+        ]
+        if allowed_departments is not None:
+            if not allowed_departments:
+                return [], {}
+            conditions.append(func.coalesce(Document.tags["department"].as_string(), "General").in_(allowed_departments))
+
+        stmt = select(Document.id, Document.original_name).where(*conditions)
+        result = await db.execute(stmt)
+        for row in result.all():
+            doc_filename_map[str(row[0])] = row[1]
+
+    authorized_chunks = [c for c in chunks if c.document_id in doc_filename_map]
+    return authorized_chunks, doc_filename_map
+
+
 class RAGPipeline:
-    """Orchestrates sensitive query checks, hybrid retrieval, prompt generation, and LLM inference."""
+    """Orchestrates sensitive query checks, RBAC-scoped hybrid retrieval, prompt generation, and LLM inference."""
 
     def __init__(
         self,
@@ -52,16 +98,17 @@ class RAGPipeline:
         db: AsyncSession,
         top_k: int = 5,
         strategy: RetrievalStrategy = "hybrid",
+        allowed_departments: list[str] | None = None,
     ) -> RAGResult:
         query_id = str(uuid.uuid4())
         start_time = time.perf_counter()
 
-        # 1. Guardrail check (FR-AI-006 / S4-06)
+        # 1. Input guardrail check (FR-AI-006 / S4-06)
         guard_result = sensitive_query_guard.evaluate(query)
         if guard_result.is_sensitive:
             return RAGResult(
                 query_id=query_id,
-                answer=guard_result.refusal_message or "This information is confidential.",
+                answer=guard_result.refusal_message or DEFAULT_REFUSAL_MESSAGE,
                 confidence_score=None,
                 is_refusal=True,
                 refusal_reason=guard_result.refusal_reason,
@@ -69,29 +116,59 @@ class RAGPipeline:
                 retrieval_metadata={"strategy": strategy, "chunks_retrieved": 0},
             )
 
-        # 2. Retrieval phase
+        # 2. RBAC-scoped retrieval phase
         retrieval_start = time.perf_counter()
         if strategy == "semantic":
-            chunks = await self.retriever.retrieve_semantic(query, top_k=top_k)
+            raw_chunks = await self.retriever.retrieve_semantic(
+                query,
+                top_k=top_k,
+                allowed_departments=allowed_departments,
+            )
         elif strategy == "keyword":
-            chunks = await self.retriever.retrieve_keyword(query, top_k=top_k)
+            raw_chunks = await self.retriever.retrieve_keyword(
+                query,
+                top_k=top_k,
+                allowed_departments=allowed_departments,
+            )
         else:
-            chunks = await self.retriever.retrieve_hybrid(query, top_k=top_k)
+            raw_chunks = await self.retriever.retrieve_hybrid(
+                query,
+                top_k=top_k,
+                allowed_departments=allowed_departments,
+            )
         retrieval_latency_ms = round((time.perf_counter() - retrieval_start) * 1000)
 
-        # 3. Resolve document filenames from DB
-        doc_ids = {uuid.UUID(c.document_id) for c in chunks if c.document_id}
-        doc_filename_map: dict[str, str] = {}
-        if doc_ids:
-            stmt = select(Document.id, Document.original_name).where(Document.id.in_(doc_ids))
-            result = await db.execute(stmt)
-            for row in result.all():
-                doc_filename_map[str(row[0])] = row[1]
+        # 3. Resolve authorized, active, indexed documents from DB
+        chunks, doc_filename_map = await resolve_authorized_documents(
+            raw_chunks,
+            db=db,
+            allowed_departments=allowed_departments,
+        )
+
+        # Short-circuit when no authorized chunks are found (do not invoke LLM on empty context)
+        if not chunks:
+            total_latency_ms = round((time.perf_counter() - start_time) * 1000)
+            return RAGResult(
+                query_id=query_id,
+                answer=INSUFFICIENT_CONTEXT_ANSWER,
+                confidence_score=0,
+                is_refusal=False,
+                sources=[],
+                retrieval_metadata={
+                    "strategy": strategy,
+                    "chunks_retrieved": 0,
+                    "latency_ms": {
+                        "retrieval": retrieval_latency_ms,
+                        "llm_inference": 0,
+                        "total": total_latency_ms,
+                    },
+                },
+            )
 
         sources = [
             SourceCitation(
                 document_id=c.document_id,
-                document_filename=doc_filename_map.get(c.document_id, "unknown_document"),
+                document_filename=doc_filename_map[c.document_id],
                 chunk_index=c.chunk_index,
                 page_number=c.page_number,
                 section=c.section,
@@ -109,6 +186,26 @@ class RAGPipeline:
         answer = await self.llm.generate(prompt=prompt)
         llm_latency_ms = round((time.perf_counter() - llm_start) * 1000)
         total_latency_ms = round((time.perf_counter() - start_time) * 1000)
+
+        # 6. Post-generation output guardrail check
+        if contains_sensitive_leak(answer):
+            return RAGResult(
+                query_id=query_id,
+                answer=DEFAULT_REFUSAL_MESSAGE,
+                confidence_score=None,
+                is_refusal=True,
+                refusal_reason=REFUSAL_REASON_SENSITIVE,
+                sources=[],
+                retrieval_metadata={
+                    "strategy": strategy,
+                    "chunks_retrieved": len(chunks),
+                    "latency_ms": {
+                        "retrieval": retrieval_latency_ms,
+                        "llm_inference": llm_latency_ms,
+                        "total": total_latency_ms,
+                    },
+                },
+            )
 
         return RAGResult(
             query_id=query_id,

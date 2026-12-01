@@ -1,3 +1,4 @@
+import re
 import uuid
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -17,6 +18,7 @@ ENTITY_PLACEHOLDER_MAP: dict[str, str] = {
     "PERFORMANCE_RATING": "PERFORMANCE",
     "ACCOUNT_NUMBER": "ACCOUNT",
     "MEDICAL_LICENSE": "MEDICAL",
+    "MEDICAL_RECORD": "MEDICAL",
 }
 
 
@@ -27,6 +29,8 @@ class RedactionLogEntry:
     confidence_score: Decimal
     start_char: int
     end_char: int
+    redacted_start: int = 0
+    redacted_end: int = 0
     chunk_id: uuid.UUID | None = None
 
 
@@ -35,7 +39,7 @@ class DocumentRedactionContext:
     """
     Maintains deterministic placeholder counters scoped to a single document.
     Ensures <PERSON_1> resets per document, while 'Alice' consistently reuses <PERSON_1>
-    within the same document.
+    within the same document without cross-entity collisions.
     """
 
     document_id: uuid.UUID
@@ -44,7 +48,8 @@ class DocumentRedactionContext:
 
     def get_or_create_placeholder(self, entity_type: str, raw_text: str) -> str:
         prefix = ENTITY_PLACEHOLDER_MAP.get(entity_type, entity_type.upper())
-        key = (prefix, raw_text.strip().lower())
+        normalized_text = re.sub(r"\s+", " ", raw_text.strip().lower())
+        key = (entity_type.upper(), normalized_text)
 
         if key in self._entity_to_placeholder:
             return self._entity_to_placeholder[key]

@@ -1,3 +1,5 @@
+import asyncio
+import logging
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -11,6 +13,7 @@ from app.services.indexing.embeddings import (
 )
 from app.services.indexing.qdrant import QdrantService, qdrant_service
 
+logger = logging.getLogger(__name__)
 RetrievalStrategy = Literal["semantic", "keyword", "hybrid"]
 
 
@@ -26,7 +29,7 @@ class RetrievedChunk:
 
 
 class RetrieverService:
-    """Orchestrates semantic, keyword, and hybrid (RRF) retrieval strategies."""
+    """Orchestrates semantic, keyword, and hybrid (RRF) retrieval strategies with department RBAC."""
 
     def __init__(
         self,
@@ -38,10 +41,8 @@ class RetrieverService:
         self.es = es
         self.embedder = embedder
 
-    async def retrieve_semantic(self, query: str, top_k: int = 5) -> list[RetrievedChunk]:
-        """Perform semantic search using dense embeddings and cosine similarity in Qdrant."""
-        vectors = self.embedder.embed_texts([query])
-        results = await self.qdrant.search(query_vector=vectors[0], top_k=top_k)
+    @staticmethod
+    def _to_chunks(results: list[dict[str, Any]]) -> list[RetrievedChunk]:
         return [
             RetrievedChunk(
                 chunk_id=r["chunk_id"],
@@ -55,37 +56,84 @@ class RetrieverService:
             for r in results
         ]
 
-    async def retrieve_keyword(self, query: str, top_k: int = 5) -> list[RetrievedChunk]:
+    async def retrieve_semantic(
+        self,
+        query: str,
+        top_k: int = 5,
+        allowed_departments: list[str] | None = None,
+    ) -> list[RetrievedChunk]:
+        """Perform semantic search using dense embeddings and cosine similarity in Qdrant."""
+        if top_k <= 0:
+            raise ValueError("top_k must be positive")
+        vectors = await asyncio.to_thread(self.embedder.embed_texts, [query])
+        results = await self.qdrant.search(
+            query_vector=vectors[0],
+            top_k=top_k,
+            allowed_departments=allowed_departments,
+        )
+        return self._to_chunks(results)
+
+    async def retrieve_keyword(
+        self,
+        query: str,
+        top_k: int = 5,
+        allowed_departments: list[str] | None = None,
+    ) -> list[RetrievedChunk]:
         """Perform sparse keyword search using BM25 in Elasticsearch."""
-        results = await self.es.search(query_text=query, top_k=top_k)
-        return [
-            RetrievedChunk(
-                chunk_id=r["chunk_id"],
-                document_id=r["document_id"],
-                chunk_index=r["chunk_index"],
-                text=r["text"],
-                page_number=r.get("page_number"),
-                section=r.get("section"),
-                score=r["score"],
-            )
-            for r in results
-        ]
+        if top_k <= 0:
+            raise ValueError("top_k must be positive")
+        results = await self.es.search(
+            query_text=query,
+            top_k=top_k,
+            allowed_departments=allowed_departments,
+        )
+        return self._to_chunks(results)
 
     async def retrieve_hybrid(
         self,
         query: str,
         top_k: int = 5,
         rrf_k: int = 60,
+        allowed_departments: list[str] | None = None,
     ) -> list[RetrievedChunk]:
         """
         Perform hybrid retrieval combining Qdrant semantic search and Elasticsearch BM25
-        using Reciprocal Rank Fusion (RRF):
+        concurrently using Reciprocal Rank Fusion (RRF):
             RRF_score(d) = sum_{m in M} (1 / (rrf_k + rank_m(d)))
+        Degrades gracefully if one search backend fails transiently.
         """
-        # Fetch up to top_k * 2 candidates from each source to maximize candidate recall
+        if top_k <= 0:
+            raise ValueError("top_k must be positive")
+
         candidate_limit = max(top_k * 2, 10)
-        semantic_results = await self.retrieve_semantic(query=query, top_k=candidate_limit)
-        keyword_results = await self.retrieve_keyword(query=query, top_k=candidate_limit)
+        sem_outcome, kw_outcome = await asyncio.gather(
+            self.retrieve_semantic(
+                query=query,
+                top_k=candidate_limit,
+                allowed_departments=allowed_departments,
+            ),
+            self.retrieve_keyword(
+                query=query,
+                top_k=candidate_limit,
+                allowed_departments=allowed_departments,
+            ),
+            return_exceptions=True,
+        )
+
+        if isinstance(sem_outcome, BaseException) and isinstance(kw_outcome, BaseException):
+            raise sem_outcome
+
+        if isinstance(sem_outcome, BaseException):
+            logger.warning("Qdrant semantic retrieval failed; falling back to BM25: %s", sem_outcome)
+            semantic_results: list[RetrievedChunk] = []
+        else:
+            semantic_results = sem_outcome
+
+        if isinstance(kw_outcome, BaseException):
+            logger.warning("Elasticsearch BM25 retrieval failed; falling back to Qdrant: %s", kw_outcome)
+            keyword_results: list[RetrievedChunk] = []
+        else:
+            keyword_results = kw_outcome
 
         chunk_pool: dict[str, dict[str, Any]] = {}
         rrf_scores: dict[str, float] = {}

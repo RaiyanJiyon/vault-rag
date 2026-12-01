@@ -10,9 +10,9 @@ from app.core.config import settings
 
 # Create the asynchronous database engine.
 engine = create_async_engine(
-    settings.database_url,
-    echo=settings.app_env == "development",  # Enable SQL echo in development mode for debugging
-    pool_pre_ping=True,  # Enable connection pool pre-ping to check if connections are alive
+    settings.database_url.get_secret_value(),
+    echo=settings.app_env == "development",
+    pool_pre_ping=True,
 )
 
 # Create a factory for database sessions.
@@ -27,7 +27,11 @@ AsyncSessionLocal = async_sessionmaker(
 # Dependency used by FastAPI endpoints.
 async def get_db() -> AsyncGenerator[AsyncSession, None]:
     async with AsyncSessionLocal() as session:
-        yield session
+        try:
+            yield session
+        except Exception:
+            await session.rollback()
+            raise
 
 
 # Gracefully close database connections.

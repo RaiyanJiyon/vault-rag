@@ -1,6 +1,6 @@
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 RetrievalStrategy = Literal["semantic", "keyword", "hybrid"]
 
@@ -15,6 +15,14 @@ class QueryOptions(BaseModel):
 class QueryRequest(BaseModel):
     query: str = Field(..., min_length=1, max_length=2000)
     options: QueryOptions = Field(default_factory=QueryOptions)
+
+    @field_validator("query")
+    @classmethod
+    def validate_non_blank_query(cls, v: str) -> str:
+        stripped = v.strip()
+        if not stripped:
+            raise ValueError("Query must not be blank or whitespace only")
+        return stripped
 
 
 class SourceCitationResponse(BaseModel):

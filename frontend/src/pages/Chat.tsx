@@ -20,6 +20,11 @@ const STARTER_PROMPTS = [
   'What is the salary and bonus for Alice?', // Tests refusal
 ];
 
+const createId = (): string =>
+  typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
+
 export function Chat() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
@@ -37,21 +42,27 @@ export function Chat() {
     scrollToBottom();
   }, [messages]);
 
+  useEffect(() => {
+    return () => {
+      abortControllerRef.current?.abort();
+    };
+  }, []);
+
   const handleSend = async (queryText?: string) => {
-    const textToSend = queryText || input;
-    if (!textToSend.trim() || isGenerating) return;
+    const trimmedQuery = (queryText || input).trim();
+    if (!trimmedQuery || isGenerating) return;
 
     const userMessage: ChatMessage = {
-      id: crypto.randomUUID(),
+      id: createId(),
       role: 'user',
-      content: textToSend.trim(),
+      content: trimmedQuery,
       timestamp: new Date().toLocaleTimeString([], {
         hour: '2-digit',
         minute: '2-digit',
       }),
     };
 
-    const assistantMsgId = crypto.randomUUID();
+    const assistantMsgId = createId();
     const assistantPlaceholder: ChatMessage = {
       id: assistantMsgId,
       role: 'assistant',
@@ -73,7 +84,7 @@ export function Chat() {
 
     try {
       await streamQuery(
-        textToSend,
+        trimmedQuery,
         {
           onMetadata: (metadata) => {
             setMessages((prev) =>
@@ -111,6 +122,7 @@ export function Chat() {
                   : msg
               )
             );
+            setIsGenerating(false);
           },
           onDone: (doneData) => {
             setMessages((prev) =>
@@ -153,6 +165,14 @@ export function Chat() {
                 content: `Error: ${err instanceof Error ? err.message : 'Request failed'}`,
                 isStreaming: false,
               }
+            : msg
+        )
+      );
+    } finally {
+      setMessages((prev) =>
+        prev.map((msg) =>
+          msg.id === assistantMsgId && msg.isStreaming
+            ? { ...msg, isStreaming: false }
             : msg
         )
       );

@@ -1,26 +1,36 @@
-from pydantic import BaseModel, EmailStr, Field
+import uuid
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 
 class LoginRequest(BaseModel):
     """Request body for user login."""
 
-    email: EmailStr
-    password: str = Field(min_length=1)
+    email: EmailStr = Field(max_length=255)
+    password: str = Field(min_length=1, max_length=1024)
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def normalize_email(cls, v: object) -> object:
+        if isinstance(v, str):
+            return v.strip().lower()
+        return v
 
 
 class UserResponse(BaseModel):
     """Public user information returned by authentication endpoints."""
 
-    id: str
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
     email: EmailStr
     role: str
 
 
 class LoginResponse(BaseModel):
-    """Response returned after successful login."""
+    """Response returned after successful login or token refresh (tokens stored in HttpOnly cookies)."""
 
-    access_token: str
-    refresh_token: str
-    token_type: str = "bearer"
-    expires_in: int = 86400
+    token_type: Literal["bearer"] = "bearer"
+    expires_in: int = Field(gt=0)
     user: UserResponse

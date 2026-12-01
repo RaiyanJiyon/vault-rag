@@ -1,3 +1,4 @@
+import asyncio
 import re
 import uuid
 from dataclasses import dataclass
@@ -6,6 +7,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -85,14 +87,22 @@ async def create_user(
             detail=f"User with email '{user_in.email}' already exists",
         )
 
+    hashed_pw = await asyncio.to_thread(hash_password, user_in.password)
     user = User(
         email=str(user_in.email),
-        password_hash=hash_password(user_in.password),
+        password_hash=hashed_pw,
         role=user_in.role,
         is_active=True,
     )
     db.add(user)
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError as err:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"User with email '{user_in.email}' already exists",
+        ) from err
     await db.refresh(user)
 
     return UserDetailResponse.model_validate(user)
@@ -107,10 +117,22 @@ async def create_user(
 async def update_user(
     user_id: uuid.UUID,
     user_update: UserUpdate,
-    _: AdminUser,
+    current_user: AdminUser,
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> UserDetailResponse:
     """Update a user's role or active status."""
+    if user_id == current_user.id:
+        if user_update.is_active is False:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Cannot deactivate your own admin account",
+            )
+        if user_update.role is not None and user_update.role != "admin":
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Cannot demote your own admin account",
+            )
+
     stmt = select(User).where(User.id == user_id)
     result = await db.execute(stmt)
     user = result.scalar_one_or_none()
