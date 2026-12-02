@@ -6,6 +6,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.metrics import metrics
 from app.models.document import Document
 from app.services.guardrails import (
     DEFAULT_REFUSAL_MESSAGE,
@@ -106,6 +107,8 @@ class RAGPipeline:
         # 1. Input guardrail check (FR-AI-006 / S4-06)
         guard_result = sensitive_query_guard.evaluate(query)
         if guard_result.is_sensitive:
+            metrics.rag_queries_total.inc(strategy=strategy, outcome="refusal_input")
+            metrics.rag_query_duration_seconds.observe(time.perf_counter() - start_time, strategy=strategy)
             return RAGResult(
                 query_id=query_id,
                 answer=guard_result.refusal_message or DEFAULT_REFUSAL_MESSAGE,
@@ -147,7 +150,10 @@ class RAGPipeline:
 
         # Short-circuit when no authorized chunks are found (do not invoke LLM on empty context)
         if not chunks:
-            total_latency_ms = round((time.perf_counter() - start_time) * 1000)
+            total_elapsed = time.perf_counter() - start_time
+            total_latency_ms = round(total_elapsed * 1000)
+            metrics.rag_queries_total.inc(strategy=strategy, outcome="insufficient_context")
+            metrics.rag_query_duration_seconds.observe(total_elapsed, strategy=strategy)
             return RAGResult(
                 query_id=query_id,
                 answer=INSUFFICIENT_CONTEXT_ANSWER,
@@ -188,7 +194,10 @@ class RAGPipeline:
         total_latency_ms = round((time.perf_counter() - start_time) * 1000)
 
         # 6. Post-generation output guardrail check
+        total_elapsed = time.perf_counter() - start_time
         if contains_sensitive_leak(answer):
+            metrics.rag_queries_total.inc(strategy=strategy, outcome="refusal_output")
+            metrics.rag_query_duration_seconds.observe(total_elapsed, strategy=strategy)
             return RAGResult(
                 query_id=query_id,
                 answer=DEFAULT_REFUSAL_MESSAGE,
@@ -207,6 +216,8 @@ class RAGPipeline:
                 },
             )
 
+        metrics.rag_queries_total.inc(strategy=strategy, outcome="answered")
+        metrics.rag_query_duration_seconds.observe(total_elapsed, strategy=strategy)
         return RAGResult(
             query_id=query_id,
             answer=answer,

@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import AsyncSessionLocal
+from app.core.metrics import metrics
 from app.models.chunk import Chunk
 from app.models.document import Document
 from app.models.redaction_log import RedactionLog
@@ -267,6 +268,9 @@ async def ingest_document(
         await db.commit()
         await db.refresh(fresh_doc)
         file_path.unlink(missing_ok=True)
+        metrics.documents_ingested_total.inc(status="indexed")
+        for redaction in db_logs:
+            metrics.pii_redactions_total.inc(entity_type=redaction.entity_type)
         logger.info(
             "Document %s successfully indexed with %d chunks and %d redactions (dept=%s)",
             document_id,
@@ -277,6 +281,7 @@ async def ingest_document(
         return fresh_doc
 
     except Exception as err:
+        metrics.documents_ingested_total.inc(status="failed")
         logger.exception("Ingestion failed for document %s: %s", document_id, err)
         await _cleanup_external_indexes(document_id)
         await _mark_failed(document_id, err, db)

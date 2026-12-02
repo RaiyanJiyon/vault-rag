@@ -111,7 +111,7 @@ def create_access_token(data: dict[str, Any], expires_delta: timedelta | None = 
     ttl = expires_delta if expires_delta is not None else timedelta(minutes=settings.access_token_expire_minutes)
     return _create_token(
         data=data,
-        token_type="access",
+        token_type="access",  # noqa: S106
         expires_delta=ttl,
     )
 
@@ -124,7 +124,7 @@ def create_refresh_token(
     ttl = expires_delta if expires_delta is not None else timedelta(days=settings.refresh_token_expire_days)
     return _create_token(
         data=data,
-        token_type="refresh",
+        token_type="refresh",  # noqa: S106
         expires_delta=ttl,
     )
 

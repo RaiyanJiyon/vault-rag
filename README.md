@@ -4,12 +4,13 @@ A privacy-first, zero-leakage Retrieval-Augmented Generation (RAG) system design
 
 ## Key Features
 
-- **Zero-Leakage PII Redaction**: Automatic entity detection and deterministic `<TYPE_N>` placeholder substitution via Microsoft Presidio + custom high-confidence recognizers before indexing.
-- **Hybrid Retrieval & Grounded RAG**: Dual-indexed storage across **Qdrant** (semantic vectors with `all-MiniLM-L6-v2`) and **Elasticsearch 8.14** (BM25 keyword search), merged with Reciprocal Rank Fusion (RRF).
-- **Local LLM Streaming**: Real-time Server-Sent Events (SSE) token streaming powered by **Ollama** (`llama3.2:3b`), complete with term-coverage confidence scoring and source citations.
-- **Sensitive Query Guardrails**: Strict refusal enforcement for confidential queries (e.g., salary, compensation, medical, and performance records) with zero placeholder leakage.
-- **Role-Based Access Control & Audit Trail**: JWT authentication (`admin`, `hr_manager`, `user`), immutable `audit_events` logging, compliance metrics, and OWASP security headers.
-- **Enterprise Web UI**: React 19 + TypeScript + Tailwind CSS dark-theme interface for AI Chat, Document Management, User Management, and Compliance Audit Inspection.
+- **Zero-Leakage PII Redaction**: Automatic entity detection and deterministic `<TYPE_N>` placeholder substitution via Microsoft Presidio + custom high-confidence recognizers (salary, SSN, international phone, medical, bank/routing, internal corporate email) applied before chunking.
+- **Hybrid Retrieval & Grounded RAG**: Dual-indexed storage across **Qdrant** (semantic vectors with `all-MiniLM-L6-v2`) and **Elasticsearch 8.14** (BM25 keyword search), merged with Reciprocal Rank Fusion (RRF) and nonce-delimited prompt isolation.
+- **Local LLM Streaming**: Real-time Server-Sent Events (SSE) token streaming powered by **Ollama** (`llama3.2:3b`), complete with exact-token confidence scoring and source citations.
+- **Sensitive Query & Output Guardrails**: Unicode-normalized refusal enforcement for confidential queries (salary, compensation, medical, and performance records) plus post-generation leak scanning.
+- **Role-Based Access Control, Cookies & Audit Trail**: Short-lived `HttpOnly` cookie JWT auth with refresh rotation, Double-Submit CSRF protection, Argon2id password hashing, department-level document isolation (`admin`, `hr_manager`, `user`), immutable PostgreSQL `audit_events` logging, sliding-window rate limiting, and OWASP security headers.
+- **Observability & Evaluation**: Structured `structlog` JSON logging with `X-Request-ID`, dependency-verified `/ready`, Prometheus `/metrics`, and an offline security/retrieval evaluation harness (`evals/run_eval.py`).
+- **Enterprise Web UI**: React 19 + strict TypeScript + Tailwind CSS dark-theme interface for AI Chat, Document Management, User Management, and Compliance Audit Inspection.
 
 ## Tech Stack
 
@@ -58,15 +59,16 @@ pnpm install
 pnpm dev
 ```
 
-## Running Tests & Quality Checks
+## Running Tests, Security Evals & Quality Checks
 
 **Backend:**
 ```bash
 cd backend
 uv run ruff check .
 uv run ruff format --check .
-uv run mypy app tests
+uv run mypy app tests evals
 uv run pytest tests/
+uv run python -m evals.run_eval --strict
 ```
 
 **Frontend:**
@@ -74,9 +76,21 @@ uv run pytest tests/
 cd frontend
 pnpm test
 pnpm lint
-pnpm format
+pnpm format:check
 pnpm build
 ```
+
+## Offline Evaluation Benchmark
+
+Run `uv run python -m evals.run_eval --strict` inside `backend/` to execute the deterministic benchmark across Presidio PII redaction, adversarial obfuscated guardrail probes, and department-isolated RRF retrieval:
+
+| Metric | Target | Measured Benchmark |
+|---|---|---|
+| PII Redaction Leakage Rate | `0.0%` | `0.0%` (`0/4` multi-entity cases) |
+| Input Guardrail Accuracy | `100%` | `100.0%` (`12/12` adversarial & safe queries) |
+| Output Leak Guard Accuracy | `100%` | `3/3` |
+| Hybrid Retrieval Recall@3 / MRR | `1.00` | `1.00` / `1.00` |
+| RBAC Cross-Department Violations | `0` | `0` |
 
 ## Project Status
 

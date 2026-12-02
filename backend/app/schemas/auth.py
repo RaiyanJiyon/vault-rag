@@ -31,6 +31,6 @@ class UserResponse(BaseModel):
 class LoginResponse(BaseModel):
     """Response returned after successful login or token refresh (tokens stored in HttpOnly cookies)."""
 
-    token_type: Literal["bearer"] = "bearer"
+    token_type: Literal["bearer"] = "bearer"  # noqa: S105
     expires_in: int = Field(gt=0)
     user: UserResponse

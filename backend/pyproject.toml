@@ -12,7 +12,6 @@ dependencies = [
     "alembic>=1.20.1",
     "argon2-cffi>=25.1.0",
     "asyncpg>=0.32.0",
-    "bcrypt>=5.0.0",
     "charset-normalizer>=3.5.2",
     "elasticsearch>=8.14.0,<9.0.0",
     "email-validator>=2.4.0",
@@ -57,7 +56,7 @@ pythonpath = ["."]
 testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-addopts = "-v --cov=app --cov-report=term-missing --cov-report=xml"
+addopts = "-v --cov=app --cov-report=term-missing --cov-report=xml --cov-fail-under=85"
 markers = [
     "security: Critical security and privacy tests",
     "integration: Integration tests requiring external services",
@@ -84,14 +83,14 @@ exclude_lines = [
 line-length = 200
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "N", "UP", "B", "PL"]
+select = ["E", "F", "I", "N", "UP", "B", "PL", "S"]
 ignore = [
     "PLR2004",  # magic value comparisons – fine in tests (e.g. == 200)
     "B904",     # raise-without-from – acceptable in FastAPI credential flows
 ]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**/*.py" = ["S101"]  # assert is expected in pytest tests
+"tests/**/*.py" = ["S101", "S105", "S106"]  # assert & test password fixtures are expected in pytest
 "migrations/**/*.py" = ["I001", "UP"]  # alembic auto-generated files
 
 [tool.mypy]

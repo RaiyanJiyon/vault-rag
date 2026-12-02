@@ -55,6 +55,20 @@ def test_readiness_endpoint_degraded(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_api_routes_include_no_store_cache_header() -> None:
-    response = client.get("/api/v1/documents")
+    response = client.get("/api/v1/documents", headers={"X-Request-ID": "req-test-123"})
     assert response.status_code == 401
     assert response.headers["cache-control"] == "no-store"
+    assert response.headers["x-request-id"] == "req-test-123"
+
+
+def test_prometheus_metrics_endpoint() -> None:
+    client.get("/health")
+    response = client.get("/metrics")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/plain")
+    body = response.text
+    assert "# TYPE vaultrag_http_requests_total counter" in body
+    assert 'vaultrag_http_requests_total{method="GET",path="/health",status="200"}' in body
+    assert "# TYPE vaultrag_http_request_duration_seconds histogram" in body
+    assert "# TYPE vaultrag_rag_queries_total counter" in body
+    assert "# TYPE vaultrag_pii_redactions_total counter" in body

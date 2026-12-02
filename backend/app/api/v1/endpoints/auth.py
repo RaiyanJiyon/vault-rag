@@ -186,7 +186,7 @@ async def login(
     _set_auth_cookies(response, access_token, refresh_token)
 
     return LoginResponse(
-        token_type="bearer",
+        token_type="bearer",  # noqa: S106
         expires_in=settings.access_token_expire_minutes * 60,
         user=UserResponse.model_validate(user),
     )
@@ -235,7 +235,7 @@ async def refresh_session(
     _set_auth_cookies(response, new_access, new_refresh)
 
     return LoginResponse(
-        token_type="bearer",
+        token_type="bearer",  # noqa: S106
         expires_in=settings.access_token_expire_minutes * 60,
         user=UserResponse.model_validate(user),
     )

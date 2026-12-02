@@ -1,5 +1,7 @@
 import asyncio
 import hmac
+import time
+import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from urllib.parse import urlparse
@@ -15,8 +17,21 @@ from app.api.v1.endpoints.auth import router as auth_router
 from app.api.v1.query import router as query_router
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal, close_db
+from app.core.logging import (
+    bind_request_context,
+    clear_request_context,
+    configure_logging,
+    get_logger,
+)
+from app.core.metrics import metrics
 from app.services.indexing import elasticsearch_service, qdrant_service
 from app.services.rag import ollama_service
+
+configure_logging(
+    settings.log_level,
+    json_logs=settings.app_env in {"production", "staging"},
+)
+logger = get_logger("app.http")
 
 SAFE_HTTP_METHODS = frozenset({"GET", "HEAD", "OPTIONS", "TRACE"})
 CSRF_EXEMPT_PATHS = frozenset({"/api/v1/auth/login"})
@@ -58,40 +73,74 @@ def _is_origin_allowed(origin_header: str) -> bool:
     return normalized in allowed
 
 
+def _resolve_metric_path(request: Request) -> str:
+    route = request.scope.get("route")
+    route_path = getattr(route, "path", None)
+    if isinstance(route_path, str):
+        return route_path
+    if request.url.path in {"/health", "/ready", "/metrics"}:
+        return request.url.path
+    return "unmatched"
+
+
 @app.middleware("http")
 async def csrf_and_security_headers(
     request: Request,
     call_next: Callable[[Request], Awaitable[Response]],
 ) -> Response:
-    """Enforce CSRF double-submit verification for cookie-authenticated mutations and attach OWASP headers."""
-    if request.method.upper() not in SAFE_HTTP_METHODS and request.url.path.startswith("/api/"):
-        has_auth_cookie = bool(request.cookies.get(settings.access_cookie_name) or request.cookies.get(settings.refresh_cookie_name))
-        if has_auth_cookie and request.url.path not in CSRF_EXEMPT_PATHS:
-            origin = request.headers.get("origin")
-            if origin and not _is_origin_allowed(origin):
-                return JSONResponse(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    content={"detail": "CSRF origin check failed"},
-                )
+    """Enforce CSRF double-submit verification, bind structured request context, and attach OWASP/observability headers."""
+    request_id = request.headers.get("X-Request-ID") or str(uuid.uuid4())
+    start_time = time.perf_counter()
+    bind_request_context(request_id=request_id, method=request.method, path=request.url.path)
 
-            csrf_cookie = request.cookies.get(settings.csrf_cookie_name)
-            csrf_header = request.headers.get(settings.csrf_header_name)
-            if not csrf_cookie or not csrf_header or not hmac.compare_digest(csrf_cookie, csrf_header):
-                return JSONResponse(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    content={"detail": "CSRF token validation failed"},
-                )
+    response: Response | None = None
+    try:
+        if request.method.upper() not in SAFE_HTTP_METHODS and request.url.path.startswith("/api/"):
+            has_auth_cookie = bool(request.cookies.get(settings.access_cookie_name) or request.cookies.get(settings.refresh_cookie_name))
+            if has_auth_cookie and request.url.path not in CSRF_EXEMPT_PATHS:
+                origin = request.headers.get("origin")
+                if origin and not _is_origin_allowed(origin):
+                    response = JSONResponse(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        content={"detail": "CSRF origin check failed"},
+                    )
 
-    response = await call_next(request)
-    response.headers["X-Content-Type-Options"] = "nosniff"
-    response.headers["X-Frame-Options"] = "DENY"
-    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-    response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
-    if settings.is_production:
-        response.headers["Strict-Transport-Security"] = "max-age=63072000; includeSubDomains"
-    if request.url.path.startswith("/api/"):
-        response.headers["Cache-Control"] = "no-store"
-    return response
+                if response is None:
+                    csrf_cookie = request.cookies.get(settings.csrf_cookie_name)
+                    csrf_header = request.headers.get(settings.csrf_header_name)
+                    if not csrf_cookie or not csrf_header or not hmac.compare_digest(csrf_cookie, csrf_header):
+                        response = JSONResponse(
+                            status_code=status.HTTP_403_FORBIDDEN,
+                            content={"detail": "CSRF token validation failed"},
+                        )
+
+        if response is None:
+            response = await call_next(request)
+
+        response.headers["X-Request-ID"] = request_id
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
+        if settings.is_production:
+            response.headers["Strict-Transport-Security"] = "max-age=63072000; includeSubDomains"
+        if request.url.path.startswith("/api/"):
+            response.headers["Cache-Control"] = "no-store"
+
+        elapsed = time.perf_counter() - start_time
+        metric_path = _resolve_metric_path(request)
+        metrics.http_requests_total.inc(method=request.method, path=metric_path, status=str(response.status_code))
+        metrics.http_request_duration_seconds.observe(elapsed, method=request.method, path=metric_path)
+
+        if request.url.path not in {"/health", "/metrics"}:
+            logger.info(
+                "http_request_completed",
+                status_code=response.status_code,
+                duration_ms=round(elapsed * 1000, 2),
+            )
+        return response
+    finally:
+        clear_request_context()
 
 
 # API v1 routes
@@ -174,4 +223,13 @@ async def readiness_check() -> JSONResponse:
             "status": "ready" if all_ok else "degraded",
             "checks": checks,
         },
+    )
+
+
+@app.get("/metrics", tags=["Observability"], include_in_schema=False)
+async def prometheus_metrics() -> Response:
+    """Expose Prometheus-compatible text metrics for monitoring scrapers."""
+    return Response(
+        content=metrics.render_prometheus(),
+        media_type="text/plain; version=0.0.4; charset=utf-8",
     )

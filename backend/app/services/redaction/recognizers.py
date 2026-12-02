@@ -125,6 +125,21 @@ medical_recognizer = PatternRecognizer(
     name="MedicalRecordRecognizer",
 )
 
+# 8. Enterprise Email Recognizer (covers non-ICANN internal domains like .internal/.local/.corp)
+EMAIL_PATTERNS = [
+    Pattern(
+        name="rfc_and_internal_email",
+        regex=r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b",
+        score=0.90,
+    ),
+]
+
+email_recognizer = PatternRecognizer(
+    supported_entity="EMAIL_ADDRESS",
+    patterns=EMAIL_PATTERNS,
+    name="EnterpriseEmailRecognizer",
+)
+
 CUSTOM_RECOGNIZERS = [
     salary_recognizer,
     contract_recognizer,
@@ -133,4 +148,5 @@ CUSTOM_RECOGNIZERS = [
     phone_recognizer,
     ssn_recognizer,
     medical_recognizer,
+    email_recognizer,
 ]
