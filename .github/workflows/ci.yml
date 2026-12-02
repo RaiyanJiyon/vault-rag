@@ -46,6 +46,10 @@ jobs:
         run: uv run pytest tests/
 
       - name: Offline PII, guardrail & retrieval evaluation harness
+        env:
+          DATABASE_URL: postgresql+asyncpg://ci:ci@localhost:5432/ci
+          JWT_SECRET_KEY: ci-evaluation-secret-key-at-least-32-bytes
+          APP_ENV: test
         run: uv run python -m evals.run_eval --strict
 
   migrations:
