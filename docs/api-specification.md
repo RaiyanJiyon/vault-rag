@@ -27,15 +27,11 @@ The VaultRAG REST API is built with **FastAPI** and auto-generates an OpenAPI 3.
 https://{host}:{port}/api/v1
 ```
 
-Default for local development: `http://localhost:8000/api/v1`
+Default for local development: `http://127.0.0.1:8001/api/v1` (or proxied via `http://localhost:5173/api/v1`)
 
-### 1.2 Authentication
+### 1.2 Authentication & CSRF Protection
 
-All endpoints (except `/auth/login` and `/health`) require a valid JWT in the `Authorization` header:
-
-```
-Authorization: Bearer <jwt_token>
-```
+All protected endpoints authenticate via `HttpOnly` JWT cookies (`vaultrag_access_token` and `vaultrag_refresh_token`), with optional `Authorization: Bearer <jwt_token>` support for API/automated clients. Cookie-authenticated mutating requests (`POST`, `PATCH`, `DELETE` outside `/api/v1/auth/login`) additionally enforce **Double-Submit CSRF** validation (`vaultrag_csrf_token` cookie matching the `X-CSRF-Token` header) and `Origin` checks.
 
 JWT claims:
 ```json
@@ -43,8 +39,12 @@ JWT claims:
   "sub": "user-uuid",
   "email": "user@company.com",
   "role": "admin | user | hr_manager",
+  "type": "access",
+  "iss": "vaultrag",
+  "aud": "vaultrag-api",
+  "jti": "token-uuid",
   "iat": 1746489600,
-  "exp": 1746576000
+  "exp": 1746490500
 }
 ```
 
@@ -97,13 +97,11 @@ Authenticate user and receive JWT tokens.
 }
 ```
 
-**Response `200 OK`**:
+**Response `200 OK`** (sets `vaultrag_access_token`, `vaultrag_refresh_token` `HttpOnly` cookies + readable `vaultrag_csrf_token` cookie):
 ```json
 {
-  "access_token": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9...",
-  "refresh_token": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9...",
   "token_type": "bearer",
-  "expires_in": 86400,
+  "expires_in": 900,
   "user": {
     "id": "550e8400-e29b-41d4-a716-446655440000",
     "email": "alice@company.com",
@@ -112,35 +110,38 @@ Authenticate user and receive JWT tokens.
 }
 ```
 
-**Response `401 Unauthorized`**: Invalid credentials.
+**Response `401 Unauthorized`**: Invalid credentials (or inactive account).
 
 ---
 
 ### `POST /api/v1/auth/refresh`
 
-Exchange refresh token for a new access token.
+Rotate `HttpOnly` refresh and access cookies using the current `vaultrag_refresh_token` cookie (requires `X-CSRF-Token` header). Consumed refresh `jti` is revoked immediately.
 
-**Request Body**:
-```json
-{ "refresh_token": "eyJ..." }
-```
-
-**Response `200 OK`**:
-```json
-{
-  "access_token": "eyJ...",
-  "token_type": "bearer",
-  "expires_in": 86400
-}
-```
+**Response `200 OK`**: Same schema as `/auth/login`.
 
 ---
 
 ### `POST /api/v1/auth/logout`
 
-Invalidate the current session (blacklist token server-side if stateful).
+Revoke active access/refresh `jti` identifiers, clear auth/CSRF cookies, and record `USER_LOGOUT` in `audit_events`.
 
 **Response `204 No Content`**
+
+---
+
+### `GET /api/v1/auth/me`
+
+Return the authenticated user's active profile derived from the current session cookie.
+
+**Response `200 OK`**:
+```json
+{
+  "id": "550e8400-e29b-41d4-a716-446655440000",
+  "email": "alice@company.com",
+  "role": "admin"
+}
+```
 
 ---
 
@@ -609,51 +610,49 @@ Basic liveness check (no auth required).
 
 ### `GET /ready`
 
-Detailed readiness check for all dependencies.
+Dependency readiness check (2s per-check timeout) verifying PostgreSQL, Qdrant, and Elasticsearch connectivity.
 
 **Response `200 OK`**:
 ```json
 {
   "status": "ready",
   "checks": {
-    "postgres": "healthy",
-    "qdrant": "healthy",
-    "elasticsearch": "healthy",
-    "ollama": "healthy"
+    "postgres": "ok",
+    "qdrant": "ok",
+    "elasticsearch": "ok"
   }
 }
 ```
 
-**Response `503`** (if any dependency fails):
+**Response `503 Service Unavailable`** (if any dependency fails):
 ```json
 {
-  "status": "not_ready",
+  "status": "degraded",
   "checks": {
-    "postgres": "healthy",
-    "qdrant": "healthy",
-    "elasticsearch": "unhealthy",
-    "ollama": "healthy"
+    "postgres": "ok",
+    "qdrant": "ok",
+    "elasticsearch": "unavailable"
   }
 }
 ```
 
 ---
 
+### `GET /metrics`
+
+Prometheus text-format observability metrics (`text/plain; version=0.0.4; charset=utf-8`), exposing `vaultrag_http_requests_total`, `vaultrag_http_request_duration_seconds`, `vaultrag_rag_queries_total`, `vaultrag_rag_query_duration_seconds`, `vaultrag_pii_redactions_total`, and `vaultrag_documents_ingested_total`.
+
+---
+
 ## 8. Rate Limiting
+
+Implemented via an in-memory sliding-window `RateLimiter` (`app/core/rate_limit.py`), returning `429 Too Many Requests` with a `Retry-After` header:
 
 | Endpoint Group | Rate Limit | Window |
 |---|---|---|
-| `POST /api/v1/query` | 60 requests | per minute per user |
-| `POST /api/v1/documents` | 10 requests | per minute per Admin |
-| `GET /api/v1/*` | 300 requests | per minute per user |
-| `/health`, `/ready` | 600 requests | per minute (global) |
-
-Rate limit headers returned on all responses:
-```
-X-RateLimit-Limit: 60
-X-RateLimit-Remaining: 55
-X-RateLimit-Reset: 1746576000
-```
+| `POST /api/v1/auth/login` | 10 requests | per minute per client IP |
+| `POST /api/v1/query` & `/query/stream` | 30 requests | per minute per client IP |
+| `POST /api/v1/documents` | 20 requests | per minute per client IP |
 
 ---
 
@@ -691,12 +690,14 @@ All list endpoints use cursor-based offset pagination:
 ```yaml
 DocumentResponse:
   type: object
-  required: [id, filename, file_size, upload_ts, status]
+  required: [id, filename, original_name, file_size, upload_ts, status]
   properties:
     id:
       type: string
       format: uuid
     filename:
+      type: string
+    original_name:
       type: string
     file_size:
       type: integer
