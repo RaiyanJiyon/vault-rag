@@ -75,15 +75,22 @@ curl -fsSL https://nvidia.github.io/libnvidia-container/gpgkey | sudo gpg --dear
 Copy the example environment file and fill in values:
 
 ```bash
-cp deploy/.env.example deploy/.env
+cp .env.example .env
 ```
 
-**`deploy/.env.example`**:
+**`.env.example` (unified root configuration)**:
 ```env
 # ============================================================
 # VaultRAG — Environment Configuration
 # NEVER commit .env to version control
 # ============================================================
+
+# --- Application ---
+APP_NAME=VaultRAG
+APP_VERSION=0.1.0
+APP_ENV=production
+LOG_LEVEL=INFO
+ALLOWED_ORIGINS=["https://your-domain.internal"]
 
 # --- PostgreSQL ---
 POSTGRES_DB=vaultrag
@@ -91,51 +98,41 @@ POSTGRES_USER=vaultrag_user
 POSTGRES_PASSWORD=CHANGE_ME_STRONG_PASSWORD
 DATABASE_URL=postgresql+asyncpg://vaultrag_user:CHANGE_ME_STRONG_PASSWORD@postgres:5432/vaultrag
 
-# --- JWT ---
+# --- JWT & Cookies ---
 JWT_SECRET_KEY=CHANGE_ME_GENERATE_WITH_openssl_rand_-hex_32
 JWT_ALGORITHM=HS256
-JWT_ACCESS_TOKEN_EXPIRE_MINUTES=1440
+ACCESS_TOKEN_EXPIRE_MINUTES=15
+REFRESH_TOKEN_EXPIRE_DAYS=7
+
+# --- PII Redaction ---
+REDACTION_CONFIDENCE_THRESHOLD=0.80
 
 # --- Qdrant ---
 QDRANT_HOST=qdrant
 QDRANT_PORT=6333
 QDRANT_COLLECTION=vaultrag_chunks
 
+# --- Embedding ---
+EMBEDDING_MODEL=all-MiniLM-L6-v2
+EMBEDDING_DIM=384
+
 # --- Elasticsearch ---
 ELASTICSEARCH_URL=http://elasticsearch:9200
 ELASTICSEARCH_INDEX=vaultrag_chunks
-# Optional: set ES user/password if security enabled
-# ELASTICSEARCH_USERNAME=elastic
-# ELASTICSEARCH_PASSWORD=CHANGE_ME
 
 # --- Ollama ---
 OLLAMA_HOST=http://ollama:11434
-OLLAMA_MODEL=llama3.1:8b
-
-# --- Embedding ---
-EMBEDDING_MODEL=all-MiniLM-L6-v2
-
-# --- PII Redaction ---
-REDACTION_CONFIDENCE_THRESHOLD=0.80
+OLLAMA_MODEL=llama3.2:3b
+OLLAMA_TIMEOUT_SECONDS=180.0
 
 # --- File Upload ---
 MAX_FILE_SIZE_BYTES=52428800
-
-# --- Application ---
-APP_ENV=production
-LOG_LEVEL=INFO
-SECRET_KEY=CHANGE_ME_GENERATE_WITH_openssl_rand_-hex_32
-CORS_ORIGINS=["https://your-domain.internal"]
-
-# --- TLS (for Nginx) ---
-TLS_CERT_PATH=/etc/ssl/certs/vaultrag.crt
-TLS_KEY_PATH=/etc/ssl/private/vaultrag.key
 ```
 
 > **Security**: Generate strong secrets:
 > ```bash
-> openssl rand -hex 32   # For JWT_SECRET_KEY and SECRET_KEY
-> openssl rand -base64 24  # For DB passwords
+> openssl rand -hex 32    # For JWT_SECRET_KEY
+> openssl rand -base64 24 # For DB passwords
 > ```
 
 ---
@@ -288,36 +285,26 @@ networks:
 ```bash
 # 1. Clone the repository
 git clone https://github.com/your-org/vault-rag-core.git
-cd vault-rag-core/deploy
+cd vault-rag-core
 
-# 2. Configure environment
+# 2. Configure environment at repository root
 cp .env.example .env
-# Edit .env with your values (secrets, passwords, domain)
+# Edit .env with your values (secrets, passwords, allowed origins)
 nano .env
 
-# 3. Build all images
-docker compose build
+# 3. Build and start the full stack (Postgres, Qdrant, ES, Ollama, migrate, API, Nginx frontend)
+docker compose -f deploy/docker-compose.yml --profile fullstack up -d --build
 
-# 4. Start all services (detached)
-docker compose up -d
+# 4. Wait for health checks & migrations to complete
+docker compose -f deploy/docker-compose.yml ps
 
-# 5. Wait for health checks to pass (allow ~90 seconds for ES to initialize)
-docker compose ps
+# 5. Download the LLM model (required before first query)
+docker compose -f deploy/docker-compose.yml exec ollama ollama pull llama3.2:3b
 
-# 6. Run database migrations
-docker compose exec api alembic upgrade head
-
-# 7. Download the LLM model (required before first query)
-docker compose exec ollama ollama pull llama3.1:8b
-
-# 8. Create the initial admin user
-docker compose exec api python -m app.cli create-admin \
-  --email admin@company.com \
-  --password CHANGE_ME_ADMIN_PASSWORD
-
-# 9. Verify the deployment
-curl http://localhost:8000/health
-curl http://localhost:8000/ready
+# 6. Verify the deployment
+curl http://localhost:8001/health
+curl http://localhost:8001/ready
+curl http://localhost:8001/metrics
 ```
 
 ### 5.2 TLS/HTTPS Setup
@@ -511,7 +498,7 @@ docker system df -v
 Before going to production, verify:
 
 - [ ] All passwords and secrets in `.env` are strong and unique (not from `.env.example`)
-- [ ] `.env` file has restricted permissions: `chmod 600 deploy/.env`
+- [ ] `.env` file has restricted permissions: `chmod 600 .env`
 - [ ] TLS 1.3 is configured and HTTP redirects to HTTPS
 - [ ] Elasticsearch security (`xpack.security.enabled=true`) is configured for production
 - [ ] Docker network uses `internal: true` if outbound access is not needed

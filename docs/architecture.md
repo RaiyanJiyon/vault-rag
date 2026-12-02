@@ -38,9 +38,9 @@
 
 | Attribute | Detail |
 |---|---|
-| Technology | React 18+, TypeScript, Tailwind CSS |
-| Communication | REST API (HTTPS), SSE for streaming responses |
-| Auth | JWT stored in `httpOnly` cookie or memory (not localStorage) |
+| Technology | React 19, TypeScript (`strict: true`), Tailwind CSS |
+| Communication | REST API (`credentials: 'include'` + `X-CSRF-Token`), SSE for streaming responses |
+| Auth | JWT in `HttpOnly` cookies (`vaultrag_access_token` / `vaultrag_refresh_token`) + Double-Submit CSRF (`vaultrag_csrf_token`); zero `localStorage` tokens |
 
 **Views**:
 - **Chat UI**: Text input, streaming response display, source citation panel.
@@ -53,10 +53,10 @@
 
 | Attribute | Detail |
 |---|---|
-| Technology | Python 3.11+, FastAPI, Uvicorn, Pydantic v2 |
-| Auth | JWT middleware (python-jose); OIDC integration hook (Phase 2) |
-| API Style | RESTful HTTP + SSE for streaming |
-| Docs | Auto-generated OpenAPI/Swagger at `/docs` and `/redoc` |
+| Technology | Python 3.11+, FastAPI, Uvicorn, Pydantic v2, SQLAlchemy 2.0 (async) |
+| Auth | `PyJWT` (`HS256`/`HS384`/`HS512`, 15m access + 7d rotating refresh cookies with `jti` revocation), `argon2-cffi` (Argon2id), Double-Submit CSRF, Department-level RBAC |
+| API Style | RESTful HTTP + SSE (`StreamingResponse`) |
+| Docs | OpenAPI/Swagger at `/docs` and `/redoc` (disabled in production) |
 
 **Modules**:
 
@@ -78,10 +78,10 @@
 
 | Attribute | Detail |
 |---|---|
-| Library | Microsoft Presidio (Analyzer + Anonymizer) |
-| Custom Recognizers | Salary patterns, contract values, performance ratings |
-| Confidence Threshold | 0.80 (configurable per entity type) |
-| Placeholder Strategy | Per-document counter; entity type → `<TYPE_N>` |
+| Library | Microsoft Presidio (Analyzer) + custom `PatternRecognizer` suite |
+| Custom Recognizers | Salary, contract value, performance rating, bank/account/routing numbers, E.164 phone, US SSN, medical records, `EnterpriseEmailRecognizer` |
+| Confidence Threshold | `0.80` (configurable via `REDACTION_CONFIDENCE_THRESHOLD`; custom patterns scored `0.85–0.90`) |
+| Placeholder Strategy | Overlap-resolved, pre-chunking segment + header pass with per-document `<TYPE_N>` counters |
 | Output | Redacted text string + `List[RedactionLogEntry]` |
 
 **Processing Flow**:
@@ -160,8 +160,8 @@
 | Attribute | Detail |
 |---|---|
 | Runtime | Ollama (default, CPU/GPU) or vLLM (GPU-accelerated, production) |
-| Default Model | Llama 3.1 8B (Ollama) or Mistral 7B |
-| Interface | REST API (`POST /api/generate` for Ollama) |
+| Default Model | `llama3.2:3b` (Ollama) |
+| Interface | REST API (`POST /api/chat` with separated `system` and `user` roles, nonce-delimited `<context>`) |
 | Streaming | Supported via chunked transfer encoding |
 | Isolation | Runs in private Docker network; no external internet access required |
 
@@ -222,11 +222,10 @@ services:
 - Ingestion failures trigger rollback of partial state (chunks deleted, vector/ES records cleaned)
 - LLM timeout triggers graceful degradation with error message to user
 
-### 6.3 Observability (Phase 2)
-
-- Metrics: Prometheus endpoint (`/metrics`) on API server
-- Tracing: OpenTelemetry integration for distributed tracing
-- Alerting: Grafana dashboards + alert rules
+### 6.3 Observability
+- Health & Readiness: `GET /health` (liveness) and `GET /ready` (2s-timeout PostgreSQL, Qdrant, and Elasticsearch checks)
+- Metrics: Prometheus text exposition endpoint (`GET /metrics`) tracking HTTP latency/counts, RAG query outcomes/duration, PII redactions, and document ingestion status
+- Correlation: `X-Request-ID` header + `structlog` contextvars binding
 
 ### 6.4 Configuration Management
 

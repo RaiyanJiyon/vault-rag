@@ -43,7 +43,7 @@ VaultRAG uses a **polyglot persistence** strategy with three storage backends:
 CREATE TABLE users (
     id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     email         VARCHAR(255) NOT NULL UNIQUE,
-    password_hash VARCHAR(255) NOT NULL,       -- bcrypt hash
+    password_hash VARCHAR(255) NOT NULL,       -- Argon2id hash (argon2-cffi)
     role          VARCHAR(50)  NOT NULL DEFAULT 'user'
                   CHECK (role IN ('admin', 'user', 'hr_manager')),
     created_at    TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
@@ -52,14 +52,14 @@ CREATE TABLE users (
     last_login_at TIMESTAMPTZ
 );
 
-CREATE INDEX idx_users_email ON users (email);
-CREATE INDEX idx_users_role  ON users (role);
+CREATE UNIQUE INDEX uq_users_email_lower ON users (lower(email));
+CREATE INDEX idx_users_created_at        ON users (created_at);
 ```
 
 **Notes**:
-- `role` is an enum-constrained VARCHAR; use a proper `CREATE TYPE` for stricter typing in production.
-- `password_hash` stores bcrypt-hashed passwords only; plaintext passwords are never stored.
-- `hr_manager` role reserved for Phase 2 fine-grained access control.
+- `role` is constrained by `CHECK (role IN ('admin', 'user', 'hr_manager'))`.
+- `password_hash` stores Argon2id hashes (`argon2-cffi`) only; plaintext passwords are never stored.
+- `hr_manager` grants read/query access to `HR` in addition to `General`, `Engineering`, and `Operations` documents.
 
 ---
 
@@ -84,13 +84,15 @@ CREATE TABLE documents (
     updated_at     TIMESTAMPTZ   NOT NULL DEFAULT NOW()
 );
 
-CREATE INDEX idx_documents_uploader  ON documents (uploader_id);
-CREATE INDEX idx_documents_status    ON documents (status);
-CREATE INDEX idx_documents_upload_ts ON documents (upload_ts DESC);
-CREATE INDEX idx_documents_tags      ON documents USING GIN (tags);
+CREATE INDEX idx_documents_uploader              ON documents (uploader_id);
+CREATE INDEX idx_documents_status                ON documents (status);
+CREATE INDEX idx_documents_upload_ts             ON documents (upload_ts DESC);
+CREATE INDEX idx_documents_deleted_at            ON documents (deleted_at);
+CREATE INDEX idx_documents_tags                  ON documents USING GIN (tags);
+CREATE INDEX idx_documents_tags_department       ON documents ((tags ->> 'department'));
+CREATE INDEX idx_documents_active_status_upload  ON documents (status, upload_ts) WHERE deleted_at IS NULL;
 
--- Filter out soft-deleted documents efficiently
-CREATE INDEX idx_documents_active ON documents (id) WHERE deleted_at IS NULL;
+-- Enforced constraints: file_size > 0, chunk_count >= 0, deleted_at/status consistency
 ```
 
 **Status State Machine**:
@@ -137,21 +139,20 @@ CREATE INDEX idx_chunks_document_id ON chunks (document_id);
 CREATE TABLE redaction_logs (
     id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     document_id      UUID         NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
-    chunk_id         UUID         REFERENCES chunks(id) ON DELETE SET NULL,
+    chunk_id         UUID         REFERENCES chunks(id) ON DELETE CASCADE,
     entity_type      VARCHAR(100) NOT NULL,          -- e.g., 'PERSON', 'EMAIL', 'SALARY'
     placeholder      VARCHAR(100) NOT NULL,          -- e.g., '<PERSON_1>'
-    confidence_score NUMERIC(5,4) NOT NULL,          -- 0.0000 to 1.0000
-    start_char       INTEGER,                        -- position in original chunk text
+    confidence_score NUMERIC(5,4) NOT NULL CHECK (confidence_score >= 0 AND confidence_score <= 1),
+    start_char       INTEGER,                        -- position in source text
     end_char         INTEGER,
     detected_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW()
 );
 
--- pgcrypto encryption applied at application layer for this table's sensitive references
--- Use: pgp_sym_encrypt(placeholder::text, key) if storing original value mapping (Phase 2)
-
-CREATE INDEX idx_redaction_logs_document ON redaction_logs (document_id);
-CREATE INDEX idx_redaction_logs_chunk    ON redaction_logs (chunk_id);
-CREATE INDEX idx_redaction_logs_type     ON redaction_logs (entity_type);
+CREATE INDEX idx_redaction_logs_document      ON redaction_logs (document_id);
+CREATE INDEX idx_redaction_logs_chunk         ON redaction_logs (chunk_id);
+CREATE INDEX idx_redaction_logs_type          ON redaction_logs (entity_type);
+CREATE INDEX idx_redaction_logs_detected_at   ON redaction_logs (detected_at);
+CREATE INDEX idx_redaction_logs_doc_type      ON redaction_logs (document_id, entity_type);
 ```
 
 **Notes**:
@@ -178,13 +179,15 @@ CREATE TABLE audit_events (
     error_detail        TEXT
 );
 
--- Audit events are APPEND-ONLY: no UPDATE or DELETE permissions granted
--- Enforce via PostgreSQL row-level security or application-level policy
+-- Audit events are APPEND-ONLY: enforced via PostgreSQL trigger trg_audit_events_immutable
+-- (raises exception on UPDATE or DELETE)
 
-CREATE INDEX idx_audit_actor      ON audit_events (actor_id);
-CREATE INDEX idx_audit_timestamp  ON audit_events (timestamp DESC);
-CREATE INDEX idx_audit_action     ON audit_events (action_type);
-CREATE INDEX idx_audit_success    ON audit_events (success);
+CREATE INDEX idx_audit_actor         ON audit_events (actor_id);
+CREATE INDEX idx_audit_timestamp     ON audit_events (timestamp DESC);
+CREATE INDEX idx_audit_action        ON audit_events (action_type);
+CREATE INDEX idx_audit_actor_ts      ON audit_events (actor_id, timestamp);
+CREATE INDEX idx_audit_action_ts     ON audit_events (action_type, timestamp);
+CREATE INDEX idx_audit_failures      ON audit_events (timestamp) WHERE success IS FALSE;
 ```
 
 **Action Types**:
@@ -192,11 +195,16 @@ CREATE INDEX idx_audit_success    ON audit_events (success);
 | Action Type | Trigger |
 |---|---|
 | `DOCUMENT_UPLOAD` | Admin uploads a document |
-| `DOCUMENT_DELETE` | Admin deletes a document |
+| `DOCUMENT_INDEXED` | Ingestion pipeline indexes document |
+| `DOCUMENT_FAILED` | Ingestion pipeline fails |
+| `DOCUMENT_DELETE` | Admin soft-deletes a document |
 | `QUERY_SUBMITTED` | User submits a chat query |
-| `RESPONSE_GENERATED` | LLM generates a response |
-| `USER_LOGIN` | User authenticates |
-| `USER_LOGOUT` | User logs out |
+| `RESPONSE_GENERATED` | LLM generates or refuses a response |
+| `USER_LOGIN` | User authenticates (or failed attempt logged) |
+| `USER_LOGOUT` | User logs out and revokes tokens |
+| `USER_CREATED` | Admin creates a user |
+| `USER_UPDATED` | Admin updates a user's role or active status |
+| `USER_DEACTIVATED` | Admin deactivates a user |
 | `ACCESS_DENIED` | RBAC check fails |
 
 **`request_metadata` Example**:
@@ -223,12 +231,11 @@ CREATE INDEX idx_audit_success    ON audit_events (success);
 Managed via **Alembic** (SQLAlchemy migration tool).
 
 ```
-migrations/
+backend/migrations/
   env.py
   versions/
-    001_initial_schema.py
-    002_add_redaction_logs.py
-    003_add_audit_events_indexes.py
+    95c6e666277a_create_initial_database_schema.py
+    c2a7e4b91d03_phase2_schema_hardening.py
 ```
 
 **Migration policy**:
@@ -279,29 +286,30 @@ Each point in Qdrant represents one chunk:
   "payload": {
     "chunk_id": "postgres-chunk-uuid",
     "document_id": "postgres-document-uuid",
+    "department": "HR",
     "chunk_index": 3,
+    "text": "<REDACTED CHUNK TEXT>",
     "page_number": 2,
     "section": "Section 3.1 Leave Policy",
-    "document_filename": "hr_policy_2026.pdf",
-    "created_at": "2026-11-06T10:00:00Z"
+    "token_count": 148
   }
 }
 ```
 
 **Notes**:
-- `id` is a UUID generated per chunk and stored as `embedding_id` in `chunks` table.
-- `payload` fields are indexed for filtering (e.g., filter by `document_id` for document-scoped search).
-- Payload does **not** include `text_redacted` to avoid duplication; retrieve from PostgreSQL or ES when needed.
+- `id` is a UUID generated per chunk and matches `chunk.id`.
+- Only **redacted** text (`chunk.text_redacted`) is stored in `text`; raw PII is never indexed.
+- `document_id` and `department` are indexed as `KEYWORD` payload fields for deletion and RBAC isolation.
 
 ### 3.3 Payload Indexes
 
 ```python
-# Create payload indexes for efficient filtering
-client.create_payload_index(
-    collection_name="vaultrag_chunks",
-    field_name="document_id",
-    field_schema=PayloadSchemaType.KEYWORD,
-)
+for field_name in ("document_id", "department"):
+    client.create_payload_index(
+        collection_name="vaultrag_chunks",
+        field_name=field_name,
+        field_schema=PayloadSchemaType.KEYWORD,
+    )
 ```
 
 ---
@@ -333,14 +341,14 @@ client.create_payload_index(
   },
   "mappings": {
     "properties": {
-      "chunk_id":          { "type": "keyword" },
-      "document_id":       { "type": "keyword" },
-      "chunk_index":       { "type": "integer" },
-      "text_redacted":     { "type": "text", "analyzer": "english_analyzer" },
-      "page_number":       { "type": "integer" },
-      "section":           { "type": "text", "fields": { "keyword": { "type": "keyword" } } },
-      "document_filename": { "type": "keyword" },
-      "created_at":        { "type": "date" }
+      "chunk_id":    { "type": "keyword" },
+      "document_id": { "type": "keyword" },
+      "department":  { "type": "keyword" },
+      "chunk_index": { "type": "integer" },
+      "text":        { "type": "text", "analyzer": "standard" },
+      "page_number": { "type": "integer" },
+      "section":     { "type": "keyword" },
+      "token_count": { "type": "integer" }
     }
   }
 }

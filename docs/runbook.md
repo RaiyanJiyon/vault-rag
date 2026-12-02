@@ -208,10 +208,10 @@ ORDER BY count DESC;
 
 ```bash
 # Pull the default model
-docker compose exec ollama ollama pull llama3.1:8b
+docker compose -f deploy/docker-compose.yml exec ollama ollama pull llama3.2:3b
 
 # List available models
-docker compose exec ollama ollama list
+docker compose -f deploy/docker-compose.yml exec ollama ollama list
 
 # Remove a model (to free disk space)
 docker compose exec ollama ollama rm mistral:7b
@@ -228,26 +228,14 @@ docker compose exec ollama ollama rm mistral:7b
 cd /opt/vaultrag
 git pull origin main
 
-# 2. Build updated images
-cd deploy
-docker compose build api frontend
+# 2. Build and run migrations + updated API/Frontend
+docker compose -f deploy/docker-compose.yml --profile fullstack up -d --build api frontend migrate
 
-# 3. Run new migrations (if any)
-docker compose exec api alembic upgrade head
-
-# 4. Apply rolling update (API + Frontend only; DB and indexes stay up)
-docker compose up -d --no-deps api frontend
-
-# 5. Verify health
-docker compose ps
-curl -s http://localhost:8000/health
-curl -s http://localhost:8000/ready
-
-# 6. Smoke test: submit a test query
-curl -s -X POST http://localhost:8000/api/v1/query \
-  -H "Authorization: Bearer <admin_token>" \
-  -H "Content-Type: application/json" \
-  -d '{"query": "What is the system health?"}' | python3 -m json.tool
+# 3. Verify health and readiness
+docker compose -f deploy/docker-compose.yml ps
+curl -s http://localhost:8001/health
+curl -s http://localhost:8001/ready
+curl -s http://localhost:8001/metrics | head -n 20
 ```
 
 ### 4.2 Rollback a Deployment
@@ -494,14 +482,14 @@ docker compose logs --tail=100 ollama
 curl -s http://localhost:11434/api/tags | python3 -m json.tool
 
 # 3. If model not loaded (after restart), pull it
-docker compose exec ollama ollama pull llama3.1:8b
+docker compose -f deploy/docker-compose.yml exec ollama ollama pull llama3.2:3b
 
 # 4. Restart Ollama
-docker compose restart ollama
+docker compose -f deploy/docker-compose.yml restart ollama
 
-# 5. Test inference
-curl -s http://localhost:11434/api/generate \
-  -d '{"model": "llama3.1:8b", "prompt": "ping", "stream": false}'
+# 5. Test inference via /api/chat
+curl -s http://localhost:11434/api/chat \
+  -d '{"model": "llama3.2:3b", "messages": [{"role": "user", "content": "ping"}], "stream": false}'
 ```
 
 ---
@@ -524,7 +512,7 @@ docker compose exec frontend nginx -s stop
 # Check Elasticsearch for PII patterns
 curl -X GET "http://localhost:9200/vaultrag_chunks/_search" \
   -H "Content-Type: application/json" \
-  -d '{"query": {"regexp": {"text_redacted": ".*@.*\\..*"}}, "size": 10}'
+  -d '{"query": {"regexp": {"text": ".*@.*\\..*"}}, "size": 10}'
 
 # Check Qdrant payload for raw names (use scroll API)
 curl "http://localhost:6333/collections/vaultrag_chunks/points/scroll" \
@@ -546,7 +534,8 @@ docker compose exec api python -m app.cli delete-document-hard --document-id <UU
 
 # STEP 5: VERIFY — Confirm PII removed
 curl -X GET "http://localhost:9200/vaultrag_chunks/_search" \
-  -d '{"query": {"match": {"text_redacted": "<known_pii_string>"}}}'
+  -H "Content-Type: application/json" \
+  -d '{"query": {"match": {"text": "<known_pii_string>"}}}'
 
 # STEP 6: RESTORE service (after verification)
 docker compose start api
@@ -575,8 +564,8 @@ for line in sys.stdin:
 "
 
 # 2. Check LLM latency specifically
-curl -o /dev/null -w "%{time_total}" -s -X POST http://localhost:11434/api/generate \
-  -d '{"model": "llama3.1:8b", "prompt": "Hello", "stream": false}'
+curl -o /dev/null -w "%{time_total}" -s -X POST http://localhost:11434/api/chat \
+  -d '{"model": "llama3.2:3b", "messages": [{"role": "user", "content": "Hello"}], "stream": false}'
 
 # 3. Check Elasticsearch performance
 curl -s http://localhost:9200/_nodes/stats/jvm | python3 -m json.tool | grep heap_used_percent
@@ -632,8 +621,8 @@ docker compose build
 # 1. Generate new secret
 openssl rand -hex 32   # → new_secret
 
-# 2. Update .env
-sed -i 's/JWT_SECRET_KEY=.*/JWT_SECRET_KEY=new_secret/' /opt/vaultrag/deploy/.env
+# 2. Update root .env
+sed -i 's/JWT_SECRET_KEY=.*/JWT_SECRET_KEY=new_secret/' /opt/vaultrag/.env
 
 # 3. Restart API
 docker compose restart api

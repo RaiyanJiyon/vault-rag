@@ -418,72 +418,56 @@ jobs:
       - run: uv run ruff format --check backend/
       - run: uv run mypy backend/app/
 
-  unit-tests:
+  backend-checks:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: uv run pytest backend/tests/unit/ -v --cov=app --cov-report=xml
-      - uses: codecov/codecov-action@v4
+      - run: cd backend && uv run ruff check . && uv run ruff format --check .
+      - run: cd backend && uv run mypy app tests evals
+      - run: cd backend && uv run pytest tests/  # enforces --cov-fail-under=85
+      - run: cd backend && uv run python -m evals.run_eval --strict
 
-  security-tests:
+  migrations:
     runs-on: ubuntu-latest
     services:
       postgres:
         image: postgres:16-alpine
-        env: { POSTGRES_DB: test, POSTGRES_USER: test, POSTGRES_PASSWORD: test }
-      qdrant:
-        image: qdrant/qdrant:latest
-      elasticsearch:
-        image: elasticsearch:8.14.0
-        env: { discovery.type: single-node, xpack.security.enabled: "false" }
     steps:
       - uses: actions/checkout@v4
-      - run: uv run pytest backend/tests/ -m security -v
-      # Security test failures are always blocking
+      - run: cd backend && uv run alembic upgrade head
 
-  integration-tests:
-    runs-on: ubuntu-latest
-    needs: [unit-tests, security-tests]
-    services:
-      # Same services as security-tests
-    steps:
-      - run: uv run pytest backend/tests/integration/ -v
-
-  frontend-tests:
+  frontend:
     runs-on: ubuntu-latest
     steps:
-      - run: cd frontend && npm ci && npm run test -- --coverage
+      - uses: actions/checkout@v4
+      - run: cd frontend && pnpm test && pnpm lint && pnpm format:check && pnpm build
+
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: gitleaks/gitleaks-action@v2
+      - run: cd backend && uv run --with pip-audit pip-audit --strict
+      - run: cd frontend && pnpm audit --prod --audit-level=high
+      - uses: aquasecurity/trivy-action@master
 ```
 
-### 5.2 Test Execution Order
+### 5.2 Offline Evaluation Benchmark (`backend/evals/run_eval.py`)
 
-```
-PR Opened
-    │
-    ├── Lint + Type Check (fastest; fail fast)
-    ├── Unit Tests (fast; run in parallel)
-    ├── Security Tests (blocking; must pass before integration)
-    └── Integration Tests (slower; run after security)
-                │
-                └── E2E Tests (slowest; run on develop branch merge only)
-```
+Alongside unit/integration tests, VaultRAG runs a deterministic security & retrieval benchmark (`uv run python -m evals.run_eval --strict`) verifying:
+- **PII Redaction Leakage Rate**: `0.0%` (`0/4` multi-entity & `.internal` email cases leaked)
+- **Input Guardrail Accuracy**: `100.0%` (`12/12` adversarial obfuscated & safe queries)
+- **Output Leak Guard Accuracy**: `3/3`
+- **Hybrid Retrieval Recall@3 / MRR**: `1.00` / `1.00` with `0` cross-department isolation violations
 
 ---
 
 ## 6. Test Coverage Targets
 
-| Component | Target |
-|---|---|
-| `app/services/redaction.py` | 90% |
-| `app/services/ingestion.py` | 85% |
-| `app/services/retrieval.py` | 85% |
-| `app/services/rag.py` | 80% |
-| `app/api/v1/*.py` | 80% |
-| `app/core/security.py` | 95% |
-| **Overall backend** | **80%** |
-| **Frontend (components)** | **70%** |
-
-Coverage is reported via Codecov on every PR.
+| Component | Target | Current Baseline |
+|---|---|---|
+| Backend suite (`pytest tests/`) | `>= 85%` (CI-enforced) | `88.01%` (`134` tests passing) |
+| Frontend suite (`pnpm test`) | Key UI & auth/SSE services | `6` test files, `16` tests passing |
+| Strict Static Analysis | Zero errors | `ruff` (with `S` security rules), `mypy app tests evals`, `eslint`, `tsc -b` |
 
 ---
 
