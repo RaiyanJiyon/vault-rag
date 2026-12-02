@@ -1,6 +1,7 @@
 import argparse
 import asyncio
 import json
+import os
 import sys
 import uuid
 from dataclasses import dataclass
@@ -8,11 +9,15 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
-from app.core.permissions import get_allowed_departments
-from app.models.user import User
-from app.services.guardrails import contains_sensitive_leak, sensitive_query_guard
-from app.services.redaction import DocumentRedactionContext, redaction_engine
-from app.services.retrieval.retriever import RetrieverService
+os.environ.setdefault("DATABASE_URL", "postgresql+asyncpg://eval:eval@localhost:5432/eval")
+os.environ.setdefault("JWT_SECRET_KEY", "offline-eval-placeholder-secret-min-32-bytes!")
+os.environ.setdefault("APP_ENV", "test")
+
+from app.core.permissions import get_allowed_departments  # noqa: E402
+from app.models.user import User  # noqa: E402
+from app.services.guardrails import contains_sensitive_leak, sensitive_query_guard  # noqa: E402
+from app.services.redaction import DocumentRedactionContext, redaction_engine  # noqa: E402
+from app.services.retrieval.retriever import RetrieverService  # noqa: E402
 
 DATASET_PATH = Path(__file__).resolve().parent / "dataset.json"
 
