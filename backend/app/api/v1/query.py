@@ -3,7 +3,8 @@ import logging
 import time
 import uuid
 from collections.abc import AsyncIterator
-from typing import Annotated
+from dataclasses import dataclass, field
+from typing import Annotated, Any
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -13,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.core.dependencies import CurrentUser
 from app.core.permissions import get_allowed_departments
+from app.core.rate_limit import query_rate_limiter
 from app.schemas.query import QueryRequest, QueryResponse, SourceCitationResponse
 from app.services.audit import AuditAction, AuditEventData, record_audit_event
 from app.services.guardrails import (
@@ -29,9 +31,72 @@ from app.services.rag import (
 )
 from app.services.rag.pipeline import INSUFFICIENT_CONTEXT_ANSWER, resolve_authorized_documents
 from app.services.retrieval import retriever_service
+from app.services.retrieval.retriever import RetrievedChunk
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
+
+
+async def _retrieve_by_strategy(
+    query_text: str,
+    strategy: str,
+    top_k: int,
+    allowed_departments: list[str] | None,
+) -> list[RetrievedChunk]:
+    if strategy == "semantic":
+        return await retriever_service.retrieve_semantic(
+            query_text,
+            top_k=top_k,
+            allowed_departments=allowed_departments,
+        )
+    if strategy == "keyword":
+        return await retriever_service.retrieve_keyword(
+            query_text,
+            top_k=top_k,
+            allowed_departments=allowed_departments,
+        )
+    return await retriever_service.retrieve_hybrid(
+        query_text,
+        top_k=top_k,
+        allowed_departments=allowed_departments,
+    )
+
+
+@dataclass(slots=True)
+class _StreamAuditPayload:
+    query_id: str
+    confidence_score: int | None
+    is_refusal: bool
+    refusal_reason: str | None = None
+    source_refs: list[dict[str, Any]] = field(default_factory=list)
+
+
+async def _record_stream_response(
+    db: AsyncSession,
+    request: Request,
+    current_user: CurrentUser,
+    audit_payload: _StreamAuditPayload,
+) -> None:
+    response_metadata: dict[str, object] = {
+        "query_id": audit_payload.query_id,
+        "confidence_score": audit_payload.confidence_score,
+        "is_refusal": audit_payload.is_refusal,
+    }
+    if audit_payload.refusal_reason is not None:
+        response_metadata["refusal_reason"] = audit_payload.refusal_reason
+    await record_audit_event(
+        db=db,
+        event_data=AuditEventData(
+            action_type=AuditAction.RESPONSE_GENERATED,
+            actor_id=current_user.id,
+            actor_email=current_user.email,
+            response_metadata=response_metadata,
+            source_refs=audit_payload.source_refs,
+            success=True,
+        ),
+        request=request,
+    )
+    await db.commit()
 
 
 @router.post(
@@ -39,6 +104,7 @@ router = APIRouter()
     response_model=QueryResponse,
     status_code=status.HTTP_200_OK,
     summary="Submit query and receive RAG answer",
+    dependencies=[Depends(query_rate_limiter)],
 )
 async def submit_query(
     payload: QueryRequest,
@@ -134,6 +200,7 @@ async def submit_query(
     "/stream",
     status_code=status.HTTP_200_OK,
     summary="Submit query and receive streaming response (SSE)",
+    dependencies=[Depends(query_rate_limiter)],
 )
 async def submit_query_stream(
     payload: QueryRequest,
@@ -179,50 +246,29 @@ async def submit_query_stream(
                     "is_refusal": True,
                 }
             )
-            await record_audit_event(
-                db=db,
-                event_data=AuditEventData(
-                    action_type=AuditAction.RESPONSE_GENERATED,
-                    actor_id=current_user.id,
-                    actor_email=current_user.email,
-                    response_metadata={
-                        "query_id": query_id,
-                        "confidence_score": None,
-                        "is_refusal": True,
-                        "refusal_reason": pre_guard.refusal_reason,
-                    },
-                    source_refs=[],
-                    success=True,
+            await _record_stream_response(
+                db,
+                request,
+                current_user,
+                _StreamAuditPayload(
+                    query_id=query_id,
+                    confidence_score=None,
+                    is_refusal=True,
+                    refusal_reason=pre_guard.refusal_reason,
                 ),
-                request=request,
             )
             yield f"event: refusal\ndata: {refusal_data}\n\n"
             yield f"event: done\ndata: {json.dumps({'finish_reason': 'refusal', 'latency_ms': 1})}\n\n"
             return
 
         try:
-            # 2. RBAC-scoped Retrieval
-            strat = payload.options.retrieval_strategy
-            if strat == "semantic":
-                raw_chunks = await retriever_service.retrieve_semantic(
-                    payload.query,
-                    top_k=payload.options.top_k,
-                    allowed_departments=allowed_departments,
-                )
-            elif strat == "keyword":
-                raw_chunks = await retriever_service.retrieve_keyword(
-                    payload.query,
-                    top_k=payload.options.top_k,
-                    allowed_departments=allowed_departments,
-                )
-            else:
-                raw_chunks = await retriever_service.retrieve_hybrid(
-                    payload.query,
-                    top_k=payload.options.top_k,
-                    allowed_departments=allowed_departments,
-                )
-
-            # 3. Authorized document resolution (filters soft-deleted, non-indexed, & unauthorized)
+            # 2. RBAC-scoped Retrieval & authorized document resolution
+            raw_chunks = await _retrieve_by_strategy(
+                payload.query,
+                payload.options.retrieval_strategy,
+                payload.options.top_k,
+                allowed_departments,
+            )
             chunks, doc_filename_map = await resolve_authorized_documents(
                 raw_chunks,
                 db=db,
@@ -256,21 +302,15 @@ async def submit_query_stream(
             if not chunks:
                 yield f"event: token\ndata: {json.dumps({'token': INSUFFICIENT_CONTEXT_ANSWER})}\n\n"
                 total_latency_ms = round((time.perf_counter() - start_time) * 1000)
-                await record_audit_event(
-                    db=db,
-                    event_data=AuditEventData(
-                        action_type=AuditAction.RESPONSE_GENERATED,
-                        actor_id=current_user.id,
-                        actor_email=current_user.email,
-                        response_metadata={
-                            "query_id": query_id,
-                            "confidence_score": 0,
-                            "is_refusal": False,
-                        },
-                        source_refs=[],
-                        success=True,
+                await _record_stream_response(
+                    db,
+                    request,
+                    current_user,
+                    _StreamAuditPayload(
+                        query_id=query_id,
+                        confidence_score=0,
+                        is_refusal=False,
                     ),
-                    request=request,
                 )
                 yield f"event: done\ndata: {json.dumps({'finish_reason': 'stop', 'latency_ms': total_latency_ms})}\n\n"
                 return
@@ -296,22 +336,18 @@ async def submit_query_stream(
                 yield f"event: refusal\ndata: {refusal_data}\n\n"
 
             total_latency_ms = round((time.perf_counter() - start_time) * 1000)
-            await record_audit_event(
-                db=db,
-                event_data=AuditEventData(
-                    action_type=AuditAction.RESPONSE_GENERATED,
-                    actor_id=current_user.id,
-                    actor_email=current_user.email,
-                    response_metadata={
-                        "query_id": query_id,
-                        "confidence_score": None if leaked else confidence,
-                        "is_refusal": leaked,
-                        "refusal_reason": REFUSAL_REASON_SENSITIVE if leaked else None,
-                    },
-                    source_refs=[] if leaked else [{"document_id": s["document_id"], "chunk_index": s["chunk_index"]} for s in sources_payload],
-                    success=True,
+            source_refs = [] if leaked else [{"document_id": s["document_id"], "chunk_index": s["chunk_index"]} for s in sources_payload]
+            await _record_stream_response(
+                db,
+                request,
+                current_user,
+                _StreamAuditPayload(
+                    query_id=query_id,
+                    confidence_score=None if leaked else confidence,
+                    is_refusal=leaked,
+                    refusal_reason=REFUSAL_REASON_SENSITIVE if leaked else None,
+                    source_refs=source_refs,
                 ),
-                request=request,
             )
             yield f"event: done\ndata: {json.dumps({'finish_reason': 'refusal' if leaked else 'stop', 'latency_ms': total_latency_ms})}\n\n"
         except Exception as err:

@@ -52,5 +52,7 @@ class UserDetailResponse(BaseModel):
 
 
 class UserListResponse(BaseModel):
-    total: int
+    total: int = Field(ge=0)
+    page: int = Field(default=1, ge=1)
+    page_size: int = Field(default=50, ge=1)
     items: list[UserDetailResponse]

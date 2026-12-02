@@ -26,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.core.dependencies import CurrentUser
 from app.core.permissions import AdminUser, UserRole, get_allowed_departments
+from app.core.rate_limit import upload_rate_limiter
 from app.models.document import Document
 from app.schemas.document import (
     DocumentListResponse,
@@ -87,6 +88,7 @@ def _write_upload_file(file_path: Path, upload_file: UploadFile) -> None:
     response_model=DocumentUploadResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Upload a new document (Admin only)",
+    dependencies=[Depends(upload_rate_limiter)],
 )
 async def upload_document(
     request: Request,

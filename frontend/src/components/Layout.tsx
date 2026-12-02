@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Link, useLocation } from 'react-router';
+import { Link, Outlet, useLocation } from 'react-router';
 import {
   Shield,
   MessageSquare,
@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
-export function Layout({ children }: { children: ReactNode }) {
+export function Layout({ children }: { children?: ReactNode }) {
   const { user, isAdmin, logout } = useAuth();
   const location = useLocation();
 
@@ -28,7 +28,7 @@ export function Layout({ children }: { children: ReactNode }) {
   return (
     <div className="flex h-screen bg-slate-950 text-slate-100">
       {/* Sidebar */}
-      <aside className="flex w-64 flex-col border-r border-slate-800/80 bg-slate-900/50">
+      <aside className="flex w-64 shrink-0 flex-col border-r border-slate-800/80 bg-slate-900/50">
         {/* Logo */}
         <div className="flex h-16 items-center gap-3 border-b border-slate-800 px-6">
           <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-500/10 ring-1 ring-emerald-500/20">
@@ -38,14 +38,17 @@ export function Layout({ children }: { children: ReactNode }) {
             <h1 className="text-base font-bold leading-none text-white">
               VaultRAG
             </h1>
-            <span className="text-[10px] uppercase tracking-wider text-emerald-400/80 font-medium">
+            <span className="text-[10px] font-medium uppercase tracking-wider text-emerald-400/80">
               Enterprise v0.1
             </span>
           </div>
         </div>
 
         {/* Navigation Links */}
-        <nav className="flex-1 space-y-1 px-3 py-4">
+        <nav
+          aria-label="Main navigation"
+          className="flex-1 space-y-1 px-3 py-4"
+        >
           {navigation.map((item) => {
             const isActive = location.pathname === item.href;
             const Icon = item.icon;
@@ -53,6 +56,7 @@ export function Layout({ children }: { children: ReactNode }) {
               <Link
                 key={item.name}
                 to={item.href}
+                aria-current={isActive ? 'page' : undefined}
                 className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
                   isActive
                     ? 'bg-emerald-500/10 text-emerald-400 ring-1 ring-emerald-500/20'
@@ -68,7 +72,7 @@ export function Layout({ children }: { children: ReactNode }) {
 
         {/* User Card & Logout */}
         <div className="border-t border-slate-800 p-4">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <div className="truncate">
               <p className="truncate text-xs font-medium text-slate-200">
                 {user?.email}
@@ -78,8 +82,10 @@ export function Layout({ children }: { children: ReactNode }) {
               </span>
             </div>
             <button
-              onClick={logout}
+              type="button"
+              onClick={() => void logout()}
               title="Sign Out"
+              aria-label="Sign out"
               className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-slate-200"
             >
               <LogOut className="h-4 w-4" />
@@ -89,7 +95,9 @@ export function Layout({ children }: { children: ReactNode }) {
       </aside>
 
       {/* Main Content Viewport */}
-      <main className="flex-1 overflow-auto bg-slate-950">{children}</main>
+      <main className="flex-1 overflow-auto bg-slate-950">
+        {children ?? <Outlet />}
+      </main>
     </div>
   );
 }

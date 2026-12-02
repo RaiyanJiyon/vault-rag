@@ -1,6 +1,7 @@
 export interface DocumentItem {
   id: string;
   filename: string;
+  original_name?: string;
   file_size: number;
   mime_type: string;
   tags: {

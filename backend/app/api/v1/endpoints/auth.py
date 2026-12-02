@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.dependencies import CurrentUser, bearer_scheme, extract_access_token
+from app.core.rate_limit import login_rate_limiter
 from app.core.security import (
     DUMMY_PASSWORD_HASH,
     create_access_token,
@@ -102,6 +103,7 @@ def _clear_auth_cookies(response: Response) -> None:
     "/login",
     response_model=LoginResponse,
     status_code=status.HTTP_200_OK,
+    dependencies=[Depends(login_rate_limiter)],
 )
 async def login(
     login_data: LoginRequest,
@@ -129,6 +131,7 @@ async def login(
             ),
             request=request,
         )
+        await db.commit()
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password",
@@ -147,6 +150,7 @@ async def login(
             ),
             request=request,
         )
+        await db.commit()
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password",

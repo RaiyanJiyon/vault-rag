@@ -1,3 +1,4 @@
+import asyncio
 import hmac
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -6,13 +7,14 @@ from urllib.parse import urlparse
 from fastapi import FastAPI, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy import text
 
 from app.api.v1.admin import router as admin_router
 from app.api.v1.documents import router as documents_router
 from app.api.v1.endpoints.auth import router as auth_router
 from app.api.v1.query import router as query_router
 from app.core.config import settings
-from app.core.database import close_db
+from app.core.database import AsyncSessionLocal, close_db
 from app.services.indexing import elasticsearch_service, qdrant_service
 from app.services.rag import ollama_service
 
@@ -124,9 +126,52 @@ async def health_check() -> dict[str, str]:
     }
 
 
+async def _check_postgres() -> str:
+    try:
+        async with asyncio.timeout(2.0):
+            async with AsyncSessionLocal() as session:
+                await session.execute(text("SELECT 1"))
+        return "ok"
+    except Exception:
+        return "unavailable"
+
+
+async def _check_qdrant() -> str:
+    try:
+        async with asyncio.timeout(2.0):
+            await qdrant_service.client.get_collections()
+        return "ok"
+    except Exception:
+        return "unavailable"
+
+
+async def _check_elasticsearch() -> str:
+    try:
+        async with asyncio.timeout(2.0):
+            ok = await elasticsearch_service.client.ping()
+        return "ok" if ok else "unavailable"
+    except Exception:
+        return "unavailable"
+
+
 @app.get("/ready", tags=["Health"])
-async def readiness_check() -> dict[str, str]:
-    """Check application readiness."""
-    return {
-        "status": "ready",
+async def readiness_check() -> JSONResponse:
+    """Verify PostgreSQL, Qdrant, and Elasticsearch connectivity before accepting traffic."""
+    pg_status, qdrant_status, es_status = await asyncio.gather(
+        _check_postgres(),
+        _check_qdrant(),
+        _check_elasticsearch(),
+    )
+    checks = {
+        "postgres": pg_status,
+        "qdrant": qdrant_status,
+        "elasticsearch": es_status,
     }
+    all_ok = all(v == "ok" for v in checks.values())
+    return JSONResponse(
+        status_code=status.HTTP_200_OK if all_ok else status.HTTP_503_SERVICE_UNAVAILABLE,
+        content={
+            "status": "ready" if all_ok else "degraded",
+            "checks": checks,
+        },
+    )

@@ -14,6 +14,8 @@ export function CitationsPanel({ sources }: CitationsPanelProps) {
   return (
     <div className="mt-3 overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60 text-xs">
       <button
+        type="button"
+        aria-expanded={isOpen}
         onClick={() => setIsOpen(!isOpen)}
         className="flex w-full items-center justify-between px-3.5 py-2.5 text-slate-300 hover:bg-slate-800/50"
       >
@@ -32,10 +34,10 @@ export function CitationsPanel({ sources }: CitationsPanelProps) {
 
       {isOpen && (
         <div className="divide-y divide-slate-800/60 border-t border-slate-800 bg-slate-950/40 p-2">
-          {sources.map((source, idx) => (
+          {sources.map((source) => (
             <div
-              key={idx}
-              className="flex items-start justify-between p-2 hover:bg-slate-900/40 rounded-lg"
+              key={`${source.document_id}-${source.chunk_index}`}
+              className="flex items-start justify-between rounded-lg p-2 hover:bg-slate-900/40"
             >
               <div className="flex items-start gap-2.5">
                 <FileText className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
@@ -45,7 +47,8 @@ export function CitationsPanel({ sources }: CitationsPanelProps) {
                   </p>
                   <p className="text-[11px] text-slate-500">
                     Chunk #{source.chunk_index}
-                    {source.page_number && ` • Page ${source.page_number}`}
+                    {source.page_number != null &&
+                      ` • Page ${source.page_number}`}
                     {source.section && ` • ${source.section}`}
                   </p>
                 </div>

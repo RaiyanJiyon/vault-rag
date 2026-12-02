@@ -20,6 +20,18 @@ logger = logging.getLogger(__name__)
 UPLOAD_DIR = Path("uploads")
 
 
+def _sanitize_ingestion_error(err: Exception) -> str:
+    """Map raw exceptions to concise, path-free status messages for DB persistence."""
+    if isinstance(err, FileNotFoundError):
+        return "Uploaded source file missing during ingestion."
+    if isinstance(err, ValueError):
+        msg = str(err)
+        if "Encrypted PDF" in msg or "exceeds maximum" in msg or "safety limit" in msg or "No extractable text" in msg:
+            return msg
+        return "Document content validation failed during ingestion."
+    return "Document processing failed due to an internal error."
+
+
 async def _get_document(document_id: uuid.UUID, db: AsyncSession) -> Document:
     stmt = select(Document).where(Document.id == document_id, Document.deleted_at.is_(None))
     result = await db.execute(stmt)
@@ -182,14 +194,25 @@ async def _cleanup_external_indexes(document_id: uuid.UUID) -> None:
 
 
 async def _mark_failed(document_id: uuid.UUID, error: Exception, db: AsyncSession) -> None:
-    await db.rollback()
-    stmt = select(Document).where(Document.id == document_id, Document.deleted_at.is_(None))
-    result = await db.execute(stmt)
-    document = result.scalar_one_or_none()
-    if document is not None:
-        document.status = "failed"
-        document.error_message = str(error)
-        await db.commit()
+    safe_message = _sanitize_ingestion_error(error)
+    try:
+        await db.rollback()
+        stmt = select(Document).where(Document.id == document_id, Document.deleted_at.is_(None))
+        result = await db.execute(stmt)
+        document = result.scalar_one_or_none()
+        if document is not None:
+            document.status = "failed"
+            document.error_message = safe_message
+            await db.commit()
+    except Exception:
+        async with AsyncSessionLocal() as fallback_db:
+            stmt = select(Document).where(Document.id == document_id, Document.deleted_at.is_(None))
+            result = await fallback_db.execute(stmt)
+            document = result.scalar_one_or_none()
+            if document is not None:
+                document.status = "failed"
+                document.error_message = safe_message
+                await fallback_db.commit()
 
 
 async def ingest_document(
@@ -201,7 +224,7 @@ async def ingest_document(
 ) -> Document:
     """
     Execute the document extraction, PII redaction (segment-level before chunking),
-    chunking, embedding, and dual-index ingestion pipeline.
+    chunking, embedding, and dual-index ingestion pipeline, purging raw uploads afterward.
     """
     document = await _get_document(document_id, db)
 
@@ -236,13 +259,14 @@ async def ingest_document(
         if db_logs:
             db.add_all(db_logs)
 
-        # Step 6: Mark document as indexed
+        # Step 6: Mark document as indexed and purge unredacted raw upload from disk
         fresh_doc.status = "indexed"
         fresh_doc.chunk_count = len(db_chunks)
         fresh_doc.error_message = None
 
         await db.commit()
         await db.refresh(fresh_doc)
+        file_path.unlink(missing_ok=True)
         logger.info(
             "Document %s successfully indexed with %d chunks and %d redactions (dept=%s)",
             document_id,

@@ -1,11 +1,10 @@
 import asyncio
-import re
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,13 +15,17 @@ from app.core.security import hash_password
 from app.models.audit_event import AuditEvent
 from app.models.chunk import Chunk
 from app.models.document import Document
+from app.models.redaction_log import RedactionLog
 from app.models.user import User
 from app.schemas.admin import (
     AnalyticsResponse,
     AuditEventItem,
     AuditListResponse,
     ComplianceResponse,
+    QueryVolumeStats,
+    RecentAuditEventItem,
     RedactionStats,
+    TopDocumentItem,
 )
 from app.schemas.user import (
     UserCreate,
@@ -30,6 +33,7 @@ from app.schemas.user import (
     UserListResponse,
     UserUpdate,
 )
+from app.services.audit import AuditAction, AuditEventData, record_audit_event
 
 router = APIRouter()
 
@@ -37,7 +41,7 @@ router = APIRouter()
 @dataclass(slots=True)
 class AuditQueryParams:
     actor_id: uuid.UUID | None = Query(None, description="Filter by actor ID")
-    action_type: str | None = Query(None, description="Filter by action type")
+    action_type: str | None = Query(None, max_length=100, description="Filter by action type")
     from_ts: datetime | None = Query(None, description="Start timestamp filter")
     to_ts: datetime | None = Query(None, description="End timestamp filter")
     page: int = Query(1, ge=1, description="Page number")
@@ -53,18 +57,21 @@ class AuditQueryParams:
 async def list_users(
     _: AdminUser,
     db: Annotated[AsyncSession, Depends(get_db)],
+    page: int = Query(1, ge=1, description="Page number"),
+    page_size: int = Query(50, ge=1, le=100, description="Items per page"),
 ) -> UserListResponse:
-    """Retrieve a list of all users."""
+    """Retrieve a paginated list of users."""
     count_stmt = select(func.count()).select_from(User)
     total_result = await db.execute(count_stmt)
     total = total_result.scalar_one()
 
-    query = select(User).order_by(User.created_at.desc())
+    offset = (page - 1) * page_size
+    query = select(User).order_by(User.created_at.desc()).offset(offset).limit(page_size)
     result = await db.execute(query)
     users = result.scalars().all()
 
     items = [UserDetailResponse.model_validate(u) for u in users]
-    return UserListResponse(total=total, items=items)
+    return UserListResponse(total=total, page=page, page_size=page_size, items=items)
 
 
 @router.post(
@@ -75,34 +82,50 @@ async def list_users(
 )
 async def create_user(
     user_in: UserCreate,
-    _: AdminUser,
+    request: Request,
+    current_user: AdminUser,
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> UserDetailResponse:
-    """Create a new user account with a hashed password."""
-    existing_stmt = select(User).where(User.email == str(user_in.email))
+    """Create a new user account with an Argon2id password hash and audit log."""
+    normalized_email = str(user_in.email).strip().lower()
+    existing_stmt = select(User).where(User.email == normalized_email)
     existing = await db.execute(existing_stmt)
     if existing.scalar_one_or_none() is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=f"User with email '{user_in.email}' already exists",
+            detail=f"User with email '{normalized_email}' already exists",
         )
 
     hashed_pw = await asyncio.to_thread(hash_password, user_in.password)
     user = User(
-        email=str(user_in.email),
+        id=uuid.uuid4(),
+        email=normalized_email,
         password_hash=hashed_pw,
         role=user_in.role,
         is_active=True,
     )
     db.add(user)
     try:
-        await db.commit()
+        await db.flush()
     except IntegrityError as err:
         await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=f"User with email '{user_in.email}' already exists",
+            detail=f"User with email '{normalized_email}' already exists",
         ) from err
+
+    await record_audit_event(
+        db=db,
+        event_data=AuditEventData(
+            action_type=AuditAction.USER_CREATED,
+            actor_id=current_user.id,
+            actor_email=current_user.email,
+            request_metadata={"target_user_id": str(user.id), "target_email": user.email, "role": user.role},
+            success=True,
+        ),
+        request=request,
+    )
+    await db.commit()
     await db.refresh(user)
 
     return UserDetailResponse.model_validate(user)
@@ -117,10 +140,11 @@ async def create_user(
 async def update_user(
     user_id: uuid.UUID,
     user_update: UserUpdate,
+    request: Request,
     current_user: AdminUser,
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> UserDetailResponse:
-    """Update a user's role or active status."""
+    """Update a user's role or active status with self-lockout protection and audit logging."""
     if user_id == current_user.id:
         if user_update.is_active is False:
             raise HTTPException(
@@ -143,11 +167,27 @@ async def update_user(
             detail=f"User '{user_id}' not found",
         )
 
+    changes: dict[str, object] = {}
     if user_update.role is not None:
+        changes["old_role"] = user.role
+        changes["new_role"] = user_update.role
         user.role = user_update.role
     if user_update.is_active is not None:
+        changes["old_is_active"] = user.is_active
+        changes["new_is_active"] = user_update.is_active
         user.is_active = user_update.is_active
 
+    await record_audit_event(
+        db=db,
+        event_data=AuditEventData(
+            action_type=AuditAction.USER_UPDATED,
+            actor_id=current_user.id,
+            actor_email=current_user.email,
+            request_metadata={"target_user_id": str(user.id), **changes},
+            success=True,
+        ),
+        request=request,
+    )
     await db.commit()
     await db.refresh(user)
 
@@ -161,10 +201,11 @@ async def update_user(
 )
 async def deactivate_user(
     user_id: uuid.UUID,
+    request: Request,
     current_user: AdminUser,
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> Response:
-    """Deactivate (soft-delete) a user account."""
+    """Deactivate (soft-delete) a user account and record an audit event."""
     if user_id == current_user.id:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -182,6 +223,17 @@ async def deactivate_user(
         )
 
     user.is_active = False
+    await record_audit_event(
+        db=db,
+        event_data=AuditEventData(
+            action_type=AuditAction.USER_DEACTIVATED,
+            actor_id=current_user.id,
+            actor_email=current_user.email,
+            request_metadata={"target_user_id": str(user.id), "target_email": user.email},
+            success=True,
+        ),
+        request=request,
+    )
     await db.commit()
 
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -199,6 +251,12 @@ async def list_audit_events(
     params: Annotated[AuditQueryParams, Depends()],
 ) -> AuditListResponse:
     """Retrieve immutable audit events with optional filtering and pagination."""
+    if params.from_ts and params.to_ts and params.from_ts > params.to_ts:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="'from_ts' must be less than or equal to 'to_ts'",
+        )
+
     query = select(AuditEvent)
     count_stmt = select(func.count()).select_from(AuditEvent)
 
@@ -224,24 +282,7 @@ async def list_audit_events(
     result = await db.execute(query)
     events = result.scalars().all()
 
-    items = [
-        AuditEventItem(
-            id=ev.id,
-            actor_id=ev.actor_id,
-            actor_email=ev.actor_email,
-            action_type=ev.action_type,
-            timestamp=ev.timestamp,
-            ip_address=str(ev.ip_address) if ev.ip_address else None,
-            user_agent=ev.user_agent,
-            request_metadata=ev.request_metadata or {},
-            response_metadata=ev.response_metadata or {},
-            source_refs=ev.source_refs or [],
-            success=ev.success,
-            error_detail=ev.error_detail,
-        )
-        for ev in events
-    ]
-
+    items = [AuditEventItem.model_validate(ev) for ev in events]
     return AuditListResponse(total=total, page=params.page, page_size=params.page_size, items=items)
 
 
@@ -255,7 +296,7 @@ async def get_compliance_summary(
     _: AdminUser,
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> ComplianceResponse:
-    """Provide high-level compliance indicators: indexed docs, chunks, PII redactions, and recent events."""
+    """Provide SQL-aggregated compliance indicators across active non-deleted documents."""
     total_docs_res = await db.execute(select(func.count()).select_from(Document).where(Document.deleted_at.is_(None)))
     total_docs = total_docs_res.scalar_one()
 
@@ -265,27 +306,22 @@ async def get_compliance_summary(
     failed_docs_res = await db.execute(select(func.count()).select_from(Document).where(Document.status == "failed", Document.deleted_at.is_(None)))
     failed_docs = failed_docs_res.scalar_one()
 
-    chunks_res = await db.execute(select(func.count()).select_from(Chunk))
+    chunks_res = await db.execute(select(func.count()).select_from(Chunk).join(Document, Chunk.document_id == Document.id).where(Document.deleted_at.is_(None)))
     total_chunks = chunks_res.scalar_one()
 
-    all_chunks_stmt = select(Chunk.text_redacted)
-    chunks_data = await db.execute(all_chunks_stmt)
-    pii_pattern = re.compile(r"<([A-Z0-9_]+)_\d+>")
-    total_pii = 0
-    for (text,) in chunks_data:
-        if text:
-            total_pii += len(pii_pattern.findall(text))
+    pii_res = await db.execute(select(func.count()).select_from(RedactionLog).join(Document, RedactionLog.document_id == Document.id).where(Document.deleted_at.is_(None)))
+    total_pii = pii_res.scalar_one()
 
     recent_events_stmt = select(AuditEvent).order_by(AuditEvent.timestamp.desc()).limit(10)
     recent_events_res = await db.execute(recent_events_stmt)
     recent_events = [
-        {
-            "id": str(ev.id),
-            "action_type": ev.action_type,
-            "timestamp": ev.timestamp.isoformat(),
-            "actor_email": ev.actor_email,
-            "success": ev.success,
-        }
+        RecentAuditEventItem(
+            id=str(ev.id),
+            action_type=ev.action_type,
+            timestamp=ev.timestamp.isoformat(),
+            actor_email=ev.actor_email,
+            success=ev.success,
+        )
         for ev in recent_events_res.scalars().all()
     ]
 
@@ -310,7 +346,7 @@ async def get_analytics(
     db: Annotated[AsyncSession, Depends(get_db)],
     period: Annotated[str, Query(pattern="^(day|week|month)$")] = "week",
 ) -> AnalyticsResponse:
-    """Retrieve query volume and redaction breakdown for the specified period."""
+    """Retrieve time-windowed query volume, redaction breakdown, and real document hit counts."""
     now = datetime.now(UTC)
     delta_days = 1 if period == "day" else (7 if period == "week" else 30)
     since = now - timedelta(days=delta_days)
@@ -319,34 +355,64 @@ async def get_analytics(
         select(func.count())
         .select_from(AuditEvent)
         .where(
-            AuditEvent.action_type == "QUERY_SUBMITTED",
+            AuditEvent.action_type == AuditAction.QUERY_SUBMITTED,
             AuditEvent.timestamp >= since,
         )
     )
     total_queries = (await db.execute(q_stmt)).scalar_one()
 
-    all_chunks_stmt = select(Chunk.text_redacted)
-    chunks_data = await db.execute(all_chunks_stmt)
-    pii_pattern = re.compile(r"<([A-Z0-9_]+)_\d+>")
-    by_type: dict[str, int] = {}
-    total_redacted = 0
-    for (text,) in chunks_data:
-        if text:
-            matches = pii_pattern.findall(text)
-            for entity_type in matches:
-                by_type[entity_type] = by_type.get(entity_type, 0) + 1
-                total_redacted += 1
+    redaction_stmt = (
+        select(RedactionLog.entity_type, func.count(RedactionLog.id))
+        .join(Document, RedactionLog.document_id == Document.id)
+        .where(Document.deleted_at.is_(None), RedactionLog.detected_at >= since)
+        .group_by(RedactionLog.entity_type)
+    )
+    redaction_rows = (await db.execute(redaction_stmt)).all()
+    by_type: dict[str, int] = {str(entity_type): int(count) for entity_type, count in redaction_rows}
+    total_redacted = sum(by_type.values())
 
-    docs_stmt = select(Document.id, Document.original_name).where(Document.deleted_at.is_(None)).limit(5)
-    top_docs_res = await db.execute(docs_stmt)
-    top_docs = [{"document_id": str(doc_id), "filename": name, "query_hits": 1} for doc_id, name in top_docs_res.all()]
+    # Aggregate real top_documents from RESPONSE_GENERATED audit source_refs within the period
+    refs_stmt = select(AuditEvent.source_refs).where(
+        AuditEvent.action_type == AuditAction.RESPONSE_GENERATED,
+        AuditEvent.timestamp >= since,
+    )
+    refs_rows = (await db.execute(refs_stmt)).all()
+    doc_hit_counts: dict[str, int] = {}
+    for (source_refs,) in refs_rows:
+        if not isinstance(source_refs, list):
+            continue
+        seen_in_query: set[str] = set()
+        for ref in source_refs:
+            if isinstance(ref, dict) and isinstance(ref.get("document_id"), str):
+                seen_in_query.add(ref["document_id"])
+        for doc_id_str in seen_in_query:
+            doc_hit_counts[doc_id_str] = doc_hit_counts.get(doc_id_str, 0) + 1
 
+    top_docs: list[TopDocumentItem] = []
+    if doc_hit_counts:
+        valid_uuids: list[uuid.UUID] = []
+        for k in doc_hit_counts:
+            try:
+                valid_uuids.append(uuid.UUID(k))
+            except ValueError:
+                continue
+        if valid_uuids:
+            docs_stmt = select(Document.id, Document.original_name).where(
+                Document.id.in_(valid_uuids),
+                Document.deleted_at.is_(None),
+            )
+            active_docs = {str(doc_id): name for doc_id, name in (await db.execute(docs_stmt)).all()}
+            ranked = sorted(
+                ((doc_id, hits) for doc_id, hits in doc_hit_counts.items() if doc_id in active_docs),
+                key=lambda item: item[1],
+                reverse=True,
+            )[:5]
+            top_docs = [TopDocumentItem(document_id=doc_id, filename=active_docs[doc_id], query_hits=hits) for doc_id, hits in ranked]
+
+    period_literal: str = period
     return AnalyticsResponse(
-        period=period,
-        query_volume={
-            "total": total_queries,
-            "period": period,
-        },
+        period=period_literal,  # type: ignore[arg-type]
+        query_volume=QueryVolumeStats(total=total_queries, period=period_literal),  # type: ignore[arg-type]
         top_documents=top_docs,
         redaction_stats=RedactionStats(
             total_entities_redacted=total_redacted,

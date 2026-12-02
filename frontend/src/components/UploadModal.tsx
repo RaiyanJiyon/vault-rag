@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { X, UploadCloud, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { uploadDocument } from '../services/documents';
 
@@ -26,6 +26,35 @@ export function UploadModal({ isOpen, onClose, onSuccess }: UploadModalProps) {
   const [isDragOver, setIsDragOver] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const uploadAbortRef = useRef<AbortController | null>(null);
+
+  const handleClose = useCallback(() => {
+    if (isUploading) {
+      uploadAbortRef.current?.abort();
+    }
+    setSelectedFile(null);
+    setDepartment('General');
+    setError(null);
+    setIsDragOver(false);
+    onClose();
+  }, [isUploading, onClose]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isUploading) {
+        handleClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, isUploading, handleClose]);
+
+  useEffect(() => {
+    return () => {
+      uploadAbortRef.current?.abort();
+    };
+  }, []);
 
   if (!isOpen) return null;
 
@@ -33,9 +62,14 @@ export function UploadModal({ isOpen, onClose, onSuccess }: UploadModalProps) {
     if (!file) return;
     setError(null);
 
-    const ext = '.' + file.name.split('.').pop()?.toLowerCase();
+    const ext = '.' + (file.name.split('.').pop()?.toLowerCase() ?? '');
     if (!ALLOWED_EXTENSIONS.includes(ext)) {
       setError(`Unsupported format. Allowed: ${ALLOWED_EXTENSIONS.join(', ')}`);
+      return;
+    }
+
+    if (file.size === 0) {
+      setError('Selected file is empty (0 bytes).');
       return;
     }
 
@@ -54,45 +88,67 @@ export function UploadModal({ isOpen, onClose, onSuccess }: UploadModalProps) {
       return;
     }
 
+    const controller = new AbortController();
+    uploadAbortRef.current = controller;
     setIsUploading(true);
     setError(null);
 
     try {
-      await uploadDocument(selectedFile, department);
+      await uploadDocument(selectedFile, department, controller.signal);
+      setSelectedFile(null);
+      setDepartment('General');
       onSuccess();
       onClose();
     } catch (err: unknown) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        return;
+      }
       setError(err instanceof Error ? err.message : 'Upload failed');
     } finally {
       setIsUploading(false);
+      uploadAbortRef.current = null;
     }
   };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-lg rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="upload-modal-title"
+        className="w-full max-w-lg rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl"
+      >
         <div className="flex items-center justify-between border-b border-slate-800 pb-4">
-          <h3 className="text-lg font-bold text-white">
+          <h3 id="upload-modal-title" className="text-lg font-bold text-white">
             Upload Enterprise Document
           </h3>
           <button
-            onClick={onClose}
-            className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+            type="button"
+            aria-label="Close upload dialog"
+            onClick={handleClose}
+            disabled={isUploading}
+            className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white disabled:opacity-50"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
         {error && (
-          <div className="mt-4 flex items-center gap-2 rounded-lg border border-red-500/20 bg-red-500/10 p-3 text-sm text-red-400">
+          <div
+            role="alert"
+            className="mt-4 flex items-center gap-2 rounded-lg border border-red-500/20 bg-red-500/10 p-3 text-sm text-red-400"
+          >
             <AlertCircle className="h-4 w-4 shrink-0" />
             <span>{error}</span>
           </div>
         )}
 
         <form onSubmit={handleSubmit} className="mt-4 space-y-4">
-          {/* Dropzone */}
+          {/* Accessible Dropzone */}
           <div
+            role="button"
+            tabIndex={0}
+            aria-label="Select or drop a PDF, DOCX, or TXT document"
             onDragOver={(e) => {
               e.preventDefault();
               setIsDragOver(true);
@@ -104,7 +160,13 @@ export function UploadModal({ isOpen, onClose, onSuccess }: UploadModalProps) {
               handleFileChange(e.dataTransfer.files[0]);
             }}
             onClick={() => fileInputRef.current?.click()}
-            className={`flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed p-6 text-center transition-colors ${
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                fileInputRef.current?.click();
+              }
+            }}
+            className={`flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed p-6 text-center transition-colors focus:border-emerald-500 focus:outline-none ${
               isDragOver
                 ? 'border-emerald-500 bg-emerald-500/5'
                 : 'border-slate-700 bg-slate-950/50 hover:border-slate-600'
@@ -134,7 +196,7 @@ export function UploadModal({ isOpen, onClose, onSuccess }: UploadModalProps) {
               <>
                 <UploadCloud className="h-10 w-10 text-slate-400" />
                 <p className="mt-2 text-sm font-medium text-slate-300">
-                  Click to select or drag & drop document
+                  Click to select or drag &amp; drop document
                 </p>
                 <p className="mt-1 text-xs text-slate-500">
                   PDF, DOCX, or TXT up to 50 MB
@@ -145,10 +207,14 @@ export function UploadModal({ isOpen, onClose, onSuccess }: UploadModalProps) {
 
           {/* Department Select */}
           <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400">
+            <label
+              htmlFor="upload-department"
+              className="block text-xs font-semibold uppercase tracking-wider text-slate-400"
+            >
               Department Tag
             </label>
             <select
+              id="upload-department"
               value={department}
               onChange={(e) => setDepartment(e.target.value)}
               className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-200 focus:border-emerald-500 focus:outline-none"
@@ -165,8 +231,9 @@ export function UploadModal({ isOpen, onClose, onSuccess }: UploadModalProps) {
           <div className="flex justify-end gap-3 pt-2">
             <button
               type="button"
-              onClick={onClose}
-              className="rounded-lg px-4 py-2 text-sm font-medium text-slate-300 hover:bg-slate-800"
+              onClick={handleClose}
+              disabled={isUploading}
+              className="rounded-lg px-4 py-2 text-sm font-medium text-slate-300 hover:bg-slate-800 disabled:opacity-50"
             >
               Cancel
             </button>

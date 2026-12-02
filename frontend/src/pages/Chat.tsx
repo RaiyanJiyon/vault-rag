@@ -210,6 +210,7 @@ export function Chat() {
           <div className="flex items-center gap-1.5 text-xs text-slate-400">
             <span>Context Chunks:</span>
             <select
+              aria-label="Context chunks count"
               value={topK}
               onChange={(e) => setTopK(Number(e.target.value))}
               className="rounded bg-slate-800 px-2 py-1 text-slate-200 focus:outline-none"
@@ -221,6 +222,7 @@ export function Chat() {
           </div>
 
           <button
+            type="button"
             onClick={handleClear}
             title="Clear Chat"
             className="flex items-center gap-1 rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1 text-xs text-slate-400 hover:bg-slate-800 hover:text-white"
@@ -232,7 +234,12 @@ export function Chat() {
       </header>
 
       {/* Message Feed */}
-      <div className="flex-1 overflow-y-auto p-6 space-y-6">
+      <div
+        role="log"
+        aria-live="polite"
+        aria-label="Conversation messages"
+        className="flex-1 overflow-y-auto p-6 space-y-6"
+      >
         {messages.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center text-center">
             <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-emerald-500/10 ring-1 ring-emerald-500/20 shadow-xl shadow-emerald-950/20">
@@ -250,6 +257,7 @@ export function Chat() {
             <div className="mt-8 grid max-w-xl grid-cols-1 gap-2.5 sm:grid-cols-2 text-left">
               {STARTER_PROMPTS.map((prompt) => (
                 <button
+                  type="button"
                   key={prompt}
                   onClick={() => handleSend(prompt)}
                   className="rounded-xl border border-slate-800/80 bg-slate-900/50 p-3.5 text-xs text-slate-300 transition-all hover:border-emerald-500/40 hover:bg-slate-900 hover:text-white"
@@ -326,7 +334,7 @@ export function Chat() {
                             </span>
                           )}
 
-                        {msg.latencyMs && (
+                        {msg.latencyMs != null && (
                           <span className="flex items-center gap-1 text-slate-500">
                             <Zap className="h-3 w-3" />
                             {(msg.latencyMs / 1000).toFixed(1)}s
@@ -366,6 +374,8 @@ export function Chat() {
               className="w-full resize-none rounded-xl border border-slate-800 bg-slate-950 py-3 pl-4 pr-12 text-sm text-slate-200 placeholder-slate-500 focus:border-emerald-500 focus:outline-none"
             />
             <button
+              type="button"
+              aria-label="Send message"
               onClick={() => handleSend()}
               disabled={isGenerating || !input.trim()}
               className="absolute right-2 flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-600 text-white transition-all hover:bg-emerald-500 disabled:opacity-40"

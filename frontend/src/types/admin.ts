@@ -1,4 +1,6 @@
-export type UserRole = 'admin' | 'user' | 'hr_manager';
+import type { UserRole } from './auth';
+
+export type { UserRole };
 
 export interface AdminUserRecord {
   id: string;
@@ -11,6 +13,8 @@ export interface AdminUserRecord {
 
 export interface UserListResponse {
   total: number;
+  page?: number;
+  page_size?: number;
   items: AdminUserRecord[];
 }
 

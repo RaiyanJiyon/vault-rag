@@ -8,7 +8,8 @@ from pydantic import BaseModel, ConfigDict, Field
 class DocumentBase(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     filename: str
-    file_size: int
+    original_name: str
+    file_size: int = Field(gt=0)
     mime_type: str
     tags: dict[str, Any] = Field(default_factory=dict)
 
@@ -18,7 +19,7 @@ class DocumentResponse(DocumentBase):
     upload_ts: datetime
     uploader_id: uuid.UUID
     status: str
-    chunk_count: int | None = None
+    chunk_count: int | None = Field(default=None, ge=0)
     error_message: str | None = None
 
 
@@ -27,7 +28,7 @@ class DocumentUploadResponse(DocumentResponse):
 
 
 class DocumentListResponse(BaseModel):
-    total: int
-    page: int
-    page_size: int
+    total: int = Field(ge=0)
+    page: int = Field(ge=1)
+    page_size: int = Field(ge=1)
     items: list[DocumentResponse]
