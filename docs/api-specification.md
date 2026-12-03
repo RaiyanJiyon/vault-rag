@@ -27,7 +27,7 @@ The VaultRAG REST API is built with **FastAPI** and auto-generates an OpenAPI 3.
 https://{host}:{port}/api/v1
 ```
 
-Default for local development: `http://127.0.0.1:8001/api/v1` (or proxied via `http://localhost:5173/api/v1`)
+Default for local development: `http://127.0.0.1:8000/api/v1` (or proxied via `http://localhost:5173/api/v1`)
 
 ### 1.2 Authentication & CSRF Protection
 

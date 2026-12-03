@@ -32,14 +32,14 @@ docker compose --env-file .env -f deploy/docker-compose.yml exec ollama ollama p
 docker compose --env-file .env -f deploy/docker-compose.yml exec api /app/.venv/bin/python -m app.cli create-admin
 ```
 
-The admin command asks for credentials interactively and only creates an account when the database has no users. Sign in at <http://localhost:5173>. API docs are available at <http://localhost:8001/docs> in development mode. The `/ready` endpoint checks PostgreSQL, Qdrant, and Elasticsearch; it does not check the Ollama model.
+The admin command asks for credentials interactively and only creates an account when the database has no users. Sign in at <http://localhost:5173>. API docs are available at <http://localhost:8000/docs> in development mode. The `/ready` endpoint checks PostgreSQL, Qdrant, and Elasticsearch; it does not check the Ollama model.
 
 ## Services and local ports
 
 | Service | Host address | Purpose |
 |---|---|---|
 | Frontend | `http://localhost:5173` | Nginx-served web app |
-| API | `http://localhost:8001` | FastAPI, health endpoints, and docs |
+| API | `http://localhost:8000` | FastAPI, health endpoints, and docs |
 | PostgreSQL | `localhost:5432` | Relational data |
 | Qdrant | `localhost:6333` / `localhost:6334` | Vector search |
 | Elasticsearch | `localhost:9200` | Keyword search |

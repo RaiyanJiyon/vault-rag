@@ -39,7 +39,7 @@ uv run alembic upgrade head
 uv run python -m app.cli create-admin
 
 # Start API development server
-uv run uvicorn app.main:app --reload --port 8001
+uv run uvicorn app.main:app --reload --port 8000
 
 # Quality checks & tests
 uv run ruff check .

@@ -23,15 +23,15 @@ docker compose --env-file .env -f deploy/docker-compose.yml down -v
 
 ```bash
 docker compose --env-file .env -f deploy/docker-compose.yml ps
-curl -fsS http://localhost:8001/health
-curl -fsS http://localhost:8001/ready
-curl -fsS http://localhost:8001/metrics | head
+curl -fsS http://localhost:8000/health
+curl -fsS http://localhost:8000/ready
+curl -fsS http://localhost:8000/metrics | head
 docker compose --env-file .env -f deploy/docker-compose.yml logs -f api
 ```
 
 `/health` checks that the API process responds. `/ready` checks PostgreSQL, Qdrant, and Elasticsearch. It does not check whether the configured Ollama model has been downloaded. For service logs, replace `api` with `frontend`, `postgres`, `qdrant`, `elasticsearch`, `ollama`, or `migrate`.
 
-The host ports are frontend `5173`, API `8001`, PostgreSQL `5432`, Qdrant `6333` and `6334`, Elasticsearch `9200`, and Ollama `11434`. The Compose file binds these to localhost.
+The host ports are frontend `5173`, API `8000`, PostgreSQL `5432`, Qdrant `6333` and `6334`, Elasticsearch `9200`, and Ollama `11434`. The Compose file binds these to localhost.
 
 ## Common operations
 
