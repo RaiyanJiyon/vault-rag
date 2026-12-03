@@ -16,7 +16,7 @@ React 19 + TypeScript (`strict: true`) enterprise web application built with Vit
 
 ## Local Commands
 
-Run from `frontend/`:
+For local development, start the backend on `127.0.0.1:8001` first. Install Node.js and pnpm, then run from `frontend/`:
 
 ```bash
 pnpm install --frozen-lockfile

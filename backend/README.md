@@ -26,7 +26,7 @@ FastAPI backend powering VaultRAG's zero-PII ingestion, hybrid retrieval, depart
 
 ## Local Commands
 
-Run from `backend/`:
+Run from `backend/` after preparing the repository-root `.env` file and starting its configured PostgreSQL, Qdrant, and Elasticsearch services:
 
 ```bash
 # Install locked dependencies
@@ -34,6 +34,9 @@ uv sync --locked
 
 # Apply PostgreSQL migrations
 uv run alembic upgrade head
+
+# Create the first administrator (only when the users table is empty)
+uv run python -m app.cli create-admin
 
 # Start API development server
 uv run uvicorn app.main:app --reload --port 8001
@@ -45,3 +48,5 @@ uv run mypy app tests evals
 uv run pytest tests/
 uv run python -m evals.run_eval --strict
 ```
+
+There is no public sign-up route. The initial admin command prompts for an email and password; after the first account exists, admins can add other users in the application.
