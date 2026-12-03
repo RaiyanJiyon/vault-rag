@@ -1,4 +1,4 @@
-# VaultRAG Core
+# VaultRAG
 
 A privacy-first, zero-leakage **Retrieval-Augmented Generation (RAG)** platform for searching sensitive internal enterprise documents. VaultRAG detects and redacts PII before chunking or indexing, enforces department-level RBAC across relational, vector, and keyword stores, and streams grounded answers via a local **Ollama** LLM.
 
@@ -67,7 +67,7 @@ A privacy-first, zero-leakage **Retrieval-Augmented Generation (RAG)** platform 
 ## Architecture & Project Structure
 
 ```text
-vault-rag-core/
+vault-rag/
 ├── backend/
 │   ├── app/
 │   │   ├── api/v1/          # FastAPI routes (auth, documents, query/SSE, admin)
@@ -113,8 +113,8 @@ vault-rag-core/
 ### 1. Clone the repository
 
 ```bash
-git clone https://github.com/RaiyanJiyon/vault-rag-core.git
-cd vault-rag-core
+git clone https://github.com/RaiyanJiyon/vault-rag.git
+cd vault-rag
 ```
 
 ### 2. Create and configure `.env`
