@@ -12,7 +12,15 @@ FROM python:3.11-slim AS runtime
 
 WORKDIR /app
 
-RUN useradd -m -u 1000 vaultrag \
+# Apply Debian security patches (e.g., libzstd1) and remove unused base-image pip/setuptools/wheel
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/* \
+              /usr/local/lib/python3.11/site-packages/pip* \
+              /usr/local/lib/python3.11/site-packages/setuptools* \
+              /usr/local/lib/python3.11/site-packages/wheel* \
+              /usr/local/bin/pip* \
+    && useradd -m -u 1000 vaultrag \
     && mkdir -p /app/uploads \
     && chown vaultrag:vaultrag /app/uploads
 
