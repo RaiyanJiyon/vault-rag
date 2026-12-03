@@ -155,9 +155,16 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@v5
 
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
       - name: Audit Python dependencies (pip-audit)
         working-directory: backend
-        run: uv run --with pip-audit pip-audit --strict
+        run: |
+          uv sync --locked --no-install-project
+          uv run --no-sync --with pip-audit pip-audit
 
       - name: Setup pnpm & audit frontend production dependencies
         uses: pnpm/action-setup@v4

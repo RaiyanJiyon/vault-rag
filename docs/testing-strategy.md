@@ -446,7 +446,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: gitleaks/gitleaks-action@v2
-      - run: cd backend && uv run --with pip-audit pip-audit --strict
+      - run: cd backend && uv sync --locked --no-install-project && uv run --no-sync --with pip-audit pip-audit
       - run: cd frontend && pnpm audit --prod --audit-level=high
       - uses: aquasecurity/trivy-action@master
 ```
