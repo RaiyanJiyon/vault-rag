@@ -1,11 +1,22 @@
 import React, { useState } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router';
-import { Shield, Lock, Mail, AlertCircle, ArrowRight } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowRight,
+  Check,
+  Eye,
+  EyeOff,
+  LockKeyhole,
+  Mail,
+  Shield,
+} from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import './Login.css';
 
 export function Login() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -40,98 +51,143 @@ export function Login() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-950 px-4 py-12 selection:bg-emerald-500 selection:text-white">
-      <div className="w-full max-w-md space-y-8 rounded-2xl border border-slate-800 bg-slate-900/60 p-8 shadow-2xl backdrop-blur-xl">
-        {/* Brand Header */}
-        <div className="text-center">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-xl bg-emerald-500/10 ring-1 ring-emerald-500/20">
-            <Shield className="h-7 w-7 text-emerald-400" />
-          </div>
-          <h2 className="mt-4 text-2xl font-bold tracking-tight text-white">
-            VaultRAG
-          </h2>
-          <p className="mt-1 text-sm text-slate-400">
-            Zero-Leakage Enterprise Knowledge System
-          </p>
-        </div>
-
-        {/* Error Alert */}
-        {error && (
-          <div
-            role="alert"
-            className="flex items-center gap-2 rounded-lg border border-red-500/20 bg-red-500/10 p-3 text-sm text-red-400"
-          >
-            <AlertCircle className="h-4 w-4 shrink-0" />
-            <span>{error}</span>
-          </div>
-        )}
-
-        {/* Login Form */}
-        <form onSubmit={handleSubmit} className="mt-8 space-y-5">
-          <div>
-            <label
-              htmlFor="login-email"
-              className="block text-xs font-semibold uppercase tracking-wider text-slate-300"
-            >
-              Email Address
-            </label>
-            <div className="relative mt-2">
-              <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
-              <input
-                id="login-email"
-                type="email"
-                required
-                autoComplete="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="admin@vaultrag.io"
-                className="w-full rounded-lg border border-slate-700 bg-slate-950/80 py-2.5 pl-10 pr-4 text-sm text-slate-200 placeholder-slate-500 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
-              />
-            </div>
+    <main className="login-page">
+      <section className="login-card" aria-label="VaultRAG sign in">
+        <div className="login-form-panel">
+          <div className="login-brand" aria-label="VaultRAG">
+            <span className="login-brand-mark">
+              <Shield aria-hidden="true" />
+            </span>
+            <span>VaultRAG</span>
           </div>
 
-          <div>
-            <label
-              htmlFor="login-password"
-              className="block text-xs font-semibold uppercase tracking-wider text-slate-300"
-            >
-              Password
-            </label>
-            <div className="relative mt-2">
-              <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
-              <input
-                id="login-password"
-                type="password"
-                required
-                autoComplete="current-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••••••"
-                className="w-full rounded-lg border border-slate-700 bg-slate-950/80 py-2.5 pl-10 pr-4 text-sm text-slate-200 placeholder-slate-500 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
-              />
-            </div>
-          </div>
+          <div className="login-form-content">
+            <header className="login-intro">
+              <h1>Welcome back</h1>
+              <p>Sign in to securely access your team’s knowledge workspace.</p>
+            </header>
 
-          <button
-            type="submit"
-            disabled={isSubmitting}
-            className="flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 py-2.5 text-sm font-semibold text-white shadow-lg shadow-emerald-950/50 transition-all hover:bg-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:ring-offset-2 focus:ring-offset-slate-900 disabled:opacity-50"
-          >
-            {isSubmitting ? (
-              <div className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
-            ) : (
-              <>
-                <span>Sign in</span>
-                <ArrowRight className="h-4 w-4" />
-              </>
+            {error && (
+              <div role="alert" className="login-error">
+                <AlertCircle aria-hidden="true" />
+                <span>{error}</span>
+              </div>
             )}
-          </button>
-        </form>
 
-        <div className="border-t border-slate-800/80 pt-4 text-center text-xs text-slate-500">
-          Internal Enterprise Access Only • All Actions Audited
+            <form onSubmit={handleSubmit} className="login-form">
+              <div className="login-field">
+                <label htmlFor="login-email">Email</label>
+                <div className="login-input-wrap">
+                  <Mail aria-hidden="true" />
+                  <input
+                    id="login-email"
+                    type="email"
+                    required
+                    autoComplete="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="admin@vaultrag.io"
+                  />
+                </div>
+              </div>
+
+              <div className="login-field">
+                <label htmlFor="login-password">Password</label>
+                <div className="login-input-wrap">
+                  <LockKeyhole aria-hidden="true" />
+                  <input
+                    id="login-password"
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    autoComplete="current-password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="••••••••••••"
+                  />
+                  <button
+                    type="button"
+                    className="login-password-toggle"
+                    aria-label={
+                      showPassword ? 'Hide password' : 'Show password'
+                    }
+                    aria-pressed={showPassword}
+                    onClick={() => setShowPassword((visible) => !visible)}
+                  >
+                    {showPassword ? (
+                      <EyeOff aria-hidden="true" />
+                    ) : (
+                      <Eye aria-hidden="true" />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={isSubmitting}
+                className="login-submit"
+              >
+                {isSubmitting ? (
+                  <span className="login-spinner" aria-label="Signing in" />
+                ) : (
+                  <>
+                    <span>Sign in</span>
+                    <ArrowRight aria-hidden="true" />
+                  </>
+                )}
+              </button>
+            </form>
+
+            <p className="login-footnote">
+              <Shield aria-hidden="true" />
+              Internal access only <span aria-hidden="true">·</span> All actions
+              are audited
+            </p>
+          </div>
         </div>
-      </div>
-    </div>
+
+        <aside className="login-story-panel">
+          <div className="login-story-glow" aria-hidden="true" />
+          <div className="login-story-copy">
+            <p className="login-eyebrow">YOUR KNOWLEDGE, CONNECTED</p>
+            <h2>Find answers in your trusted knowledge.</h2>
+            <div className="login-quote-mark" aria-hidden="true">
+              “
+            </div>
+            <blockquote>
+              Bring your team’s documents together and get clear, cited
+              answers—with sensitive information protected.
+            </blockquote>
+            <div className="login-story-caption">
+              <span className="login-caption-icon">
+                <Shield aria-hidden="true" />
+              </span>
+              <span>
+                <strong>Built for secure teams</strong>
+                <small>Private, permission-aware knowledge</small>
+              </span>
+            </div>
+          </div>
+
+          <div className="login-features">
+            <div className="login-feature-heading">
+              <span>MADE FOR YOUR WORKFLOW</span>
+              <i />
+            </div>
+            <div className="login-feature-list">
+              <span>
+                <Check aria-hidden="true" /> Document search
+              </span>
+              <span>
+                <Check aria-hidden="true" /> Cited responses
+              </span>
+              <span>
+                <Check aria-hidden="true" /> Privacy controls
+              </span>
+            </div>
+          </div>
+        </aside>
+      </section>
+    </main>
   );
 }
