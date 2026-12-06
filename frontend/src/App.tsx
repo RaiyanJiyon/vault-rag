@@ -8,6 +8,21 @@ import { Documents } from './pages/Documents';
 import { Chat } from './pages/Chat';
 import { AdminUsers } from './pages/AdminUsers';
 import { AuditTrail } from './pages/AuditTrail';
+import { useAuth } from './context/AuthContext';
+
+function HomeRoute() {
+  const { user } = useAuth();
+  const canUseChat = user?.role === 'user' || user?.role === 'hr_manager';
+
+  if (canUseChat) return <Chat />;
+
+  return (
+    <Navigate
+      to={user?.role === 'admin' ? '/admin/users' : '/documents'}
+      replace
+    />
+  );
+}
 
 export default function App() {
   return (
@@ -25,7 +40,7 @@ export default function App() {
                 </ProtectedRoute>
               }
             >
-              <Route path="/" element={<Chat />} />
+              <Route path="/" element={<HomeRoute />} />
               <Route
                 path="/documents"
                 element={

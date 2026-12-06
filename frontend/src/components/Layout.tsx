@@ -5,6 +5,7 @@ import {
   Shield,
   FileText,
   Users,
+  MessageSquare,
   ShieldCheck,
   LogOut,
   MoreVertical,
@@ -90,8 +91,12 @@ export function Layout({ children }: { children?: ReactNode }) {
   const { user, isAdmin, logout } = useAuth();
   const location = useLocation();
   const isChat = location.pathname === '/';
+  const canUseChat = user?.role === 'user' || user?.role === 'hr_manager';
 
   const navigation: NavigationItem[] = [
+    ...(canUseChat
+      ? [{ name: 'AI Chat', href: '/', icon: MessageSquare }]
+      : []),
     { name: 'Documents', href: '/documents', icon: FileText },
     ...(isAdmin
       ? [
