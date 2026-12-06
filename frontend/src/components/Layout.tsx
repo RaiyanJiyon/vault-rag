@@ -3,7 +3,6 @@ import { Link, Outlet, useLocation } from 'react-router';
 import type { LucideIcon } from 'lucide-react';
 import {
   Shield,
-  MessageSquarePlus,
   FileText,
   Users,
   ShieldCheck,
@@ -92,7 +91,6 @@ export function Layout({ children }: { children?: ReactNode }) {
   const isChat = location.pathname === '/';
 
   const navigation: NavigationItem[] = [
-    { name: 'New chat', href: '/', icon: MessageSquarePlus },
     { name: 'Documents', href: '/documents', icon: FileText },
     ...(isAdmin
       ? [
