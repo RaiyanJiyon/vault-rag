@@ -245,6 +245,72 @@
   overflow: hidden;
   background: var(--card);
 }
+.workspace-topbar {
+  z-index: 10;
+  display: flex;
+  height: 60px;
+  flex: 0 0 60px;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--border);
+  background: var(--card);
+  padding: 0 20px 0 16px;
+}
+.workspace-topbar-start,
+.workspace-topbar-actions {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+}
+.workspace-topbar-start {
+  gap: 10px;
+}
+.workspace-topbar-actions {
+  gap: 6px;
+}
+.workspace-topbar-sidebar-control {
+  margin-right: 2px;
+}
+.workspace-topbar-home,
+.workspace-topbar-current,
+.workspace-topbar-divider,
+.workspace-mode-indicator {
+  font-size: 12px;
+}
+.workspace-topbar-home {
+  border-radius: 6px;
+  background: var(--muted);
+  padding: 5px 9px;
+  color: var(--foreground);
+  text-decoration: none;
+}
+.workspace-topbar-home:hover {
+  background: var(--accent);
+}
+.workspace-topbar-current,
+.workspace-topbar-divider {
+  color: var(--muted-foreground);
+}
+.workspace-mode-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--foreground);
+}
+.workspace-mode-indicator svg {
+  width: 13px;
+  height: 13px;
+  color: var(--muted-foreground);
+}
+.workspace-theme-active {
+  background: var(--accent) !important;
+  color: var(--accent-foreground) !important;
+}
+.workspace-topbar-avatar-trigger {
+  overflow: hidden;
+  border-radius: 50%;
+  padding: 0;
+}
 .workspace-shell-secondary .workspace-main {
   overflow: auto;
   background: var(--background);
@@ -298,7 +364,9 @@
 .workspace-shell-secondary .workspace-main [class~='bg-emerald-600'] {
   background-color: var(--primary);
 }
-.workspace-shell-secondary .workspace-main [class~='hover:bg-emerald-500']:hover {
+.workspace-shell-secondary
+  .workspace-main
+  [class~='hover:bg-emerald-500']:hover {
   background-color: var(--brand-teal-hover);
 }
 .workspace-shell-secondary .workspace-main [class~='text-blue-400'] {
@@ -461,17 +529,21 @@
   .mobile-sidebar-control {
     display: grid;
   }
-  .mobile-workspace-bar {
-    display: flex;
-    height: 52px;
-    flex: 0 0 52px;
-    align-items: center;
-    gap: 10px;
-    border-bottom: 1px solid #edf0ee;
-    padding: 0 14px;
-    color: #394642;
-    font-size: 12px;
-    font-weight: 620;
+  .workspace-topbar {
+    height: 54px;
+    flex-basis: 54px;
+    padding-right: 10px;
+    padding-left: 10px;
+  }
+  .workspace-topbar-start {
+    gap: 7px;
+  }
+  .workspace-topbar-actions {
+    gap: 2px;
+  }
+  .workspace-topbar-current,
+  .workspace-topbar-divider {
+    display: none;
   }
   .sidebar-scrim {
     position: fixed;

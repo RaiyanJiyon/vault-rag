@@ -6,7 +6,6 @@ import {
   AlertTriangle,
   RotateCcw,
   Zap,
-  ChevronDown,
   ShieldCheck,
 } from 'lucide-react';
 import type { ChatMessage, SourceCitation } from '../types/chat';
@@ -212,50 +211,6 @@ export function Chat() {
 
   return (
     <section className="chat-page" aria-label="VaultRAG knowledge chat">
-      <header className="chat-topbar">
-        <div className="chat-location">
-          <span>Workspace</span>
-          <span className="chat-location-separator">/</span>
-          <strong>Knowledge chat</strong>
-          <ChevronDown aria-hidden="true" />
-        </div>
-        <div className="chat-topbar-actions">
-          <div className="context-select-wrap">
-            <span>Sources</span>
-            <Select
-              value={String(topK)}
-              onValueChange={(value) => {
-                if (value) setTopK(Number(value));
-              }}
-            >
-              <SelectTrigger
-                size="sm"
-                className="w-14"
-                aria-label="Context chunks count"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="2">2</SelectItem>
-                <SelectItem value="3">3</SelectItem>
-                <SelectItem value="5">5</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={handleClear}
-            title="Clear chat"
-            className="chat-reset"
-          >
-            <RotateCcw aria-hidden="true" />
-            <span>New chat</span>
-          </Button>
-        </div>
-      </header>
-
       <div
         role="log"
         aria-live="polite"
@@ -366,6 +321,41 @@ export function Chat() {
             ))}
           </div>
         )}
+        <div className="chat-composer-toolbar">
+          <div className="context-select-wrap">
+            <span>Sources</span>
+            <Select
+              value={String(topK)}
+              onValueChange={(value) => {
+                if (value) setTopK(Number(value));
+              }}
+            >
+              <SelectTrigger
+                size="sm"
+                className="w-14"
+                aria-label="Context chunks count"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="2">2</SelectItem>
+                <SelectItem value="3">3</SelectItem>
+                <SelectItem value="5">5</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={handleClear}
+            title="Clear chat"
+            className="chat-reset"
+          >
+            <RotateCcw aria-hidden="true" />
+            <span>New chat</span>
+          </Button>
+        </div>
         <InputGroup className="chat-composer">
           <InputGroupTextarea
             rows={1}

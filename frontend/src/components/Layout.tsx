@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link, Outlet, useLocation } from 'react-router';
 import type { LucideIcon } from 'lucide-react';
 import {
@@ -8,10 +8,14 @@ import {
   MessageSquare,
   ShieldCheck,
   LogOut,
-  MoreVertical,
+  Bell,
+  Moon,
+  Sun,
+  ChevronDown,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { Avatar, AvatarFallback } from './ui/avatar';
+import { Button } from './ui/button';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -34,7 +38,6 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarProvider,
-  SidebarSeparator,
   SidebarTrigger,
   useSidebar,
 } from './ui/sidebar';
@@ -92,6 +95,16 @@ export function Layout({ children }: { children?: ReactNode }) {
   const location = useLocation();
   const isChat = location.pathname === '/';
   const canUseChat = user?.role === 'user' || user?.role === 'hr_manager';
+  const [isDark, setIsDark] = useState(
+    () =>
+      typeof window !== 'undefined' &&
+      window.localStorage.getItem('vaultrag-theme') === 'dark'
+  );
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', isDark);
+    window.localStorage.setItem('vaultrag-theme', isDark ? 'dark' : 'light');
+  }, [isDark]);
 
   const navigation: NavigationItem[] = [
     ...(canUseChat
@@ -105,6 +118,9 @@ export function Layout({ children }: { children?: ReactNode }) {
         ]
       : []),
   ];
+  const homePath = canUseChat ? '/' : isAdmin ? '/admin/users' : '/documents';
+  const currentPage =
+    navigation.find((item) => item.href === location.pathname)?.name ?? 'Home';
 
   return (
     <div
@@ -124,7 +140,6 @@ export function Layout({ children }: { children?: ReactNode }) {
                 </span>
                 <span className="workspace-brand-name">VaultRAG</span>
               </Link>
-              <SidebarTrigger className="sidebar-control" />
             </div>
           </SidebarHeader>
 
@@ -143,55 +158,113 @@ export function Layout({ children }: { children?: ReactNode }) {
                 <small>Access is permission-aware</small>
               </span>
             </div>
-            <SidebarSeparator />
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={<SidebarMenuButton size="lg" className="h-auto py-2" />}
-              >
-                <Avatar className="size-8">
-                  <AvatarFallback>
-                    {(user?.email?.[0] || 'U').toUpperCase()}
-                  </AvatarFallback>
-                </Avatar>
-                <span className="min-w-0 flex-1 text-left">
-                  <span className="block truncate text-xs font-medium">
-                    {user?.email}
-                  </span>
-                  <span className="block text-[10px] capitalize text-muted-foreground">
-                    {user?.role}
-                  </span>
-                </span>
-                <MoreVertical aria-hidden="true" className="ml-auto size-4" />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent side="right" align="end" className="w-56">
-                <DropdownMenuGroup>
-                  <DropdownMenuLabel className="truncate">
-                    {user?.email}
-                  </DropdownMenuLabel>
-                </DropdownMenuGroup>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  onClick={() => void logout()}
-                  className="text-destructive focus:text-destructive"
-                >
-                  <LogOut aria-hidden="true" />
-                  Sign out
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
           </SidebarFooter>
         </Sidebar>
 
         <SidebarInset className="workspace-main">
-          <div className="mobile-workspace-bar">
-            <SidebarTrigger className="sidebar-control" />
-            <span>
-              {isChat
-                ? 'VaultRAG'
-                : navigation.find((item) => item.href === location.pathname)
-                    ?.name}
-            </span>
-          </div>
+          <header className="workspace-topbar">
+            <div className="workspace-topbar-start">
+              <SidebarTrigger
+                className="sidebar-control workspace-topbar-sidebar-control"
+                aria-label="Toggle sidebar"
+              />
+              <Link to={homePath} className="workspace-topbar-home">
+                Home
+              </Link>
+              {!isChat && (
+                <>
+                  <span className="workspace-topbar-divider">/</span>
+                  <span className="workspace-topbar-current">
+                    {currentPage}
+                  </span>
+                </>
+              )}
+              {isChat && (
+                <span className="workspace-mode-indicator">
+                  Auto <ChevronDown aria-hidden="true" />
+                </span>
+              )}
+            </div>
+
+            <div className="workspace-topbar-actions">
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label="Notifications"
+                      title="Notifications"
+                    />
+                  }
+                >
+                  <Bell aria-hidden="true" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-56">
+                  <DropdownMenuItem disabled>
+                    No new notifications
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Use dark theme"
+                aria-pressed={isDark}
+                onClick={() => setIsDark(true)}
+                className={isDark ? 'workspace-theme-active' : undefined}
+              >
+                <Moon aria-hidden="true" />
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Use light theme"
+                aria-pressed={!isDark}
+                onClick={() => setIsDark(false)}
+                className={!isDark ? 'workspace-theme-active' : undefined}
+              >
+                <Sun aria-hidden="true" />
+              </Button>
+
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label="Account menu"
+                      className="workspace-topbar-avatar-trigger"
+                    />
+                  }
+                >
+                  <Avatar className="size-8">
+                    <AvatarFallback>
+                      {(user?.email?.[0] || 'U').toUpperCase()}
+                    </AvatarFallback>
+                  </Avatar>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-56">
+                  <DropdownMenuGroup>
+                    <DropdownMenuLabel className="truncate">
+                      {user?.email}
+                    </DropdownMenuLabel>
+                  </DropdownMenuGroup>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    onClick={() => void logout()}
+                    className="text-destructive focus:text-destructive"
+                  >
+                    <LogOut aria-hidden="true" />
+                    Sign out
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          </header>
           {children ?? <Outlet />}
         </SidebarInset>
       </SidebarProvider>
