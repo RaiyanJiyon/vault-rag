@@ -25,14 +25,7 @@ export default function App() {
                 </ProtectedRoute>
               }
             >
-              <Route
-                path="/"
-                element={
-                  <div className="h-full p-6">
-                    <Chat />
-                  </div>
-                }
-              />
+              <Route path="/" element={<Chat />} />
               <Route
                 path="/documents"
                 element={
