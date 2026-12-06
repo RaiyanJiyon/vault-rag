@@ -1,6 +1,17 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { X, UploadCloud, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { uploadDocument } from '../services/documents';
+import { Alert, AlertDescription } from './ui/alert';
+import { Button } from './ui/button';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from './ui/dialog';
+import { Label } from './ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from './ui/select';
 
 interface UploadModalProps {
   isOpen: boolean;
@@ -40,23 +51,10 @@ export function UploadModal({ isOpen, onClose, onSuccess }: UploadModalProps) {
   }, [isUploading, onClose]);
 
   useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isUploading) {
-        handleClose();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, isUploading, handleClose]);
-
-  useEffect(() => {
     return () => {
       uploadAbortRef.current?.abort();
     };
   }, []);
-
-  if (!isOpen) return null;
 
   const handleFileChange = (file: File | undefined) => {
     if (!file) return;
@@ -111,36 +109,37 @@ export function UploadModal({ isOpen, onClose, onSuccess }: UploadModalProps) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="upload-modal-title"
-        className="w-full max-w-lg rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl"
-      >
-        <div className="flex items-center justify-between border-b border-slate-800 pb-4">
-          <h3 id="upload-modal-title" className="text-lg font-bold text-white">
+    <Dialog
+      open={isOpen}
+      onOpenChange={(open) => {
+        if (!open && !isUploading) handleClose();
+      }}
+    >
+      <DialogContent className="max-w-lg p-6" showCloseButton={false}>
+        <DialogHeader className="flex-row items-center justify-between border-b border-border pb-4">
+          <DialogTitle id="upload-modal-title" className="text-lg font-bold">
             Upload Enterprise Document
-          </h3>
-          <button
+          </DialogTitle>
+          <Button
             type="button"
+            variant="ghost"
+            size="icon-sm"
             aria-label="Close upload dialog"
             onClick={handleClose}
             disabled={isUploading}
-            className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white disabled:opacity-50"
           >
             <X className="h-5 w-5" />
-          </button>
-        </div>
+          </Button>
+        </DialogHeader>
 
         {error && (
-          <div
-            role="alert"
-            className="mt-4 flex items-center gap-2 rounded-lg border border-red-500/20 bg-red-500/10 p-3 text-sm text-red-400"
+          <Alert
+            variant="destructive"
+            className="mt-4 flex items-center gap-2 p-3"
           >
             <AlertCircle className="h-4 w-4 shrink-0" />
-            <span>{error}</span>
-          </div>
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
         )}
 
         <form onSubmit={handleSubmit} className="mt-4 space-y-4">
@@ -207,41 +206,45 @@ export function UploadModal({ isOpen, onClose, onSuccess }: UploadModalProps) {
 
           {/* Department Select */}
           <div>
-            <label
+            <Label
               htmlFor="upload-department"
-              className="block text-xs font-semibold uppercase tracking-wider text-slate-400"
+              className="text-xs font-semibold uppercase tracking-wider text-slate-400"
             >
               Department Tag
-            </label>
-            <select
-              id="upload-department"
+            </Label>
+            <Select
               value={department}
-              onChange={(e) => setDepartment(e.target.value)}
-              className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-200 focus:border-emerald-500 focus:outline-none"
+              onValueChange={(value) => {
+                if (value) setDepartment(value);
+              }}
             >
-              {DEPARTMENTS.map((dept) => (
-                <option key={dept} value={dept}>
-                  {dept}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger
+                id="upload-department"
+                className="mt-1.5 h-10 w-full"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {DEPARTMENTS.map((dept) => (
+                  <SelectItem key={dept} value={dept}>
+                    {dept}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
 
           {/* Actions */}
           <div className="flex justify-end gap-3 pt-2">
-            <button
+            <Button
               type="button"
+              variant="ghost"
               onClick={handleClose}
               disabled={isUploading}
-              className="rounded-lg px-4 py-2 text-sm font-medium text-slate-300 hover:bg-slate-800 disabled:opacity-50"
             >
               Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={isUploading || !selectedFile}
-              className="flex items-center gap-2 rounded-lg bg-emerald-600 px-5 py-2 text-sm font-semibold text-white shadow-lg shadow-emerald-950/50 hover:bg-emerald-500 disabled:opacity-50"
-            >
+            </Button>
+            <Button type="submit" disabled={isUploading || !selectedFile}>
               {isUploading ? (
                 <>
                   <div className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
@@ -250,10 +253,10 @@ export function UploadModal({ isOpen, onClose, onSuccess }: UploadModalProps) {
               ) : (
                 'Upload & Ingest'
               )}
-            </button>
+            </Button>
           </div>
         </form>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }

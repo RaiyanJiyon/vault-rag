@@ -11,6 +11,33 @@ import {
 import { fetchUsers, createUser, updateUser } from '../services/admin';
 import type { AdminUserRecord, UserRole } from '../types/admin';
 import { useAuth } from '../context/AuthContext';
+import { Alert, AlertDescription } from '../components/ui/alert';
+import { Badge } from '../components/ui/badge';
+import { Button } from '../components/ui/button';
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from '../components/ui/dialog';
+import { Field, FieldLabel } from '../components/ui/field';
+import { Input } from '../components/ui/input';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '../components/ui/select';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '../components/ui/table';
 
 export function AdminUsers() {
   const { user: currentUser } = useAuth();
@@ -146,8 +173,9 @@ export function AdminUsers() {
           </p>
         </div>
         <div className="flex items-center gap-3">
-          <button
+          <Button
             type="button"
+            variant="outline"
             onClick={() => void loadUsers()}
             disabled={isLoading}
             className="flex items-center gap-2 rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 text-sm font-medium text-slate-300 transition hover:bg-slate-800"
@@ -156,247 +184,248 @@ export function AdminUsers() {
               className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`}
             />
             Refresh
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
+            variant="default"
             onClick={() => setIsModalOpen(true)}
             className="flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white shadow-lg shadow-emerald-950/40 transition hover:bg-emerald-500"
           >
             <UserPlus className="h-4 w-4" /> Add User
-          </button>
+          </Button>
         </div>
       </div>
 
       {error && (
-        <div
-          role="alert"
-          className="flex items-center gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-400"
-        >
+        <Alert variant="destructive" className="flex items-center gap-3 p-4">
           <AlertCircle className="h-5 w-5 shrink-0" />
-          <span>{error}</span>
-        </div>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       )}
 
       {/* Users Table */}
       <div className="overflow-hidden rounded-xl border border-slate-800/80 bg-slate-900/60 backdrop-blur-sm">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm text-slate-300">
-            <thead className="border-b border-slate-800 bg-slate-950/60 text-xs uppercase tracking-wider text-slate-400">
-              <tr>
-                <th className="px-6 py-4">User</th>
-                <th className="px-6 py-4">Role</th>
-                <th className="px-6 py-4">Status</th>
-                <th className="px-6 py-4">Last Login</th>
-                <th className="px-6 py-4">Created Date</th>
-                <th className="px-6 py-4 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-800/60 font-medium">
-              {isLoading && users.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="py-12 text-center text-slate-500">
-                    <RefreshCw className="mx-auto mb-2 h-6 w-6 animate-spin text-emerald-500" />
-                    Loading user directory...
-                  </td>
-                </tr>
-              ) : users.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="py-12 text-center text-slate-500">
-                    No users found.
-                  </td>
-                </tr>
-              ) : (
-                users.map((u) => {
-                  const isSelf = u.id === currentUser?.id;
-                  const isRowBusy = mutatingUserId === u.id;
-                  return (
-                    <tr key={u.id} className="transition hover:bg-slate-800/30">
-                      <td className="px-6 py-4">
-                        <div className="font-semibold text-slate-100">
-                          {u.email}
-                        </div>
-                        <div className="font-mono text-xs text-slate-500">
-                          {u.id}
-                        </div>
-                      </td>
-                      <td className="px-6 py-4">
-                        <select
-                          aria-label={`Role for ${u.email}`}
-                          value={u.role}
-                          onChange={(e) =>
-                            void handleRoleChange(u, e.target.value as UserRole)
+        <Table className="text-left text-slate-300">
+          <TableHeader className="bg-slate-950/60 text-xs uppercase tracking-wider text-slate-400">
+            <TableRow>
+              <TableHead className="px-6 py-4">User</TableHead>
+              <TableHead className="px-6 py-4">Role</TableHead>
+              <TableHead className="px-6 py-4">Status</TableHead>
+              <TableHead className="px-6 py-4">Last Login</TableHead>
+              <TableHead className="px-6 py-4">Created Date</TableHead>
+              <TableHead className="px-6 py-4 text-right">Actions</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody className="font-medium">
+            {isLoading && users.length === 0 ? (
+              <TableRow>
+                <TableCell
+                  colSpan={6}
+                  className="py-12 text-center text-slate-500"
+                >
+                  <RefreshCw className="mx-auto mb-2 h-6 w-6 animate-spin text-emerald-500" />
+                  Loading user directory...
+                </TableCell>
+              </TableRow>
+            ) : users.length === 0 ? (
+              <TableRow>
+                <TableCell
+                  colSpan={6}
+                  className="py-12 text-center text-slate-500"
+                >
+                  No users found.
+                </TableCell>
+              </TableRow>
+            ) : (
+              users.map((u) => {
+                const isSelf = u.id === currentUser?.id;
+                const isRowBusy = mutatingUserId === u.id;
+                return (
+                  <TableRow key={u.id}>
+                    <TableCell className="px-6 py-4">
+                      <div className="font-semibold text-slate-100">
+                        {u.email}
+                      </div>
+                      <div className="font-mono text-xs text-slate-500">
+                        {u.id}
+                      </div>
+                    </TableCell>
+                    <TableCell className="px-6 py-4">
+                      <Select
+                        value={u.role}
+                        onValueChange={(value) => {
+                          if (value) {
+                            void handleRoleChange(u, value as UserRole);
                           }
-                          disabled={isSelf || isRowBusy}
-                          className="rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1 text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-emerald-500 disabled:opacity-50"
+                        }}
+                        disabled={isSelf || isRowBusy}
+                      >
+                        <SelectTrigger
+                          size="sm"
+                          aria-label={`Role for ${u.email}`}
                         >
-                          <option value="admin">Admin</option>
-                          <option value="hr_manager">HR Manager</option>
-                          <option value="user">Standard User</option>
-                        </select>
-                      </td>
-                      <td className="px-6 py-4">
-                        {u.is_active ? (
-                          <span className="inline-flex items-center gap-1.5 text-xs text-emerald-400">
-                            <CheckCircle2 className="h-3.5 w-3.5" /> Active
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1.5 text-xs text-slate-500">
-                            <XCircle className="h-3.5 w-3.5" /> Inactive
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-6 py-4 text-xs text-slate-400">
-                        {u.last_login_at
-                          ? new Date(u.last_login_at).toLocaleString()
-                          : 'Never'}
-                      </td>
-                      <td className="px-6 py-4 text-xs text-slate-400">
-                        {new Date(u.created_at).toLocaleDateString()}
-                      </td>
-                      <td className="px-6 py-4 text-right">
-                        {!isSelf && (
-                          <button
-                            type="button"
-                            disabled={isRowBusy}
-                            onClick={() => void handleToggleStatus(u)}
-                            className={`rounded border px-2.5 py-1 text-xs transition disabled:opacity-50 ${
-                              u.is_active
-                                ? 'border-rose-900/60 text-rose-400 hover:bg-rose-950/40'
-                                : 'border-emerald-900/60 text-emerald-400 hover:bg-emerald-950/40'
-                            }`}
-                          >
-                            {u.is_active ? 'Deactivate' : 'Activate'}
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="admin">Admin</SelectItem>
+                          <SelectItem value="hr_manager">HR Manager</SelectItem>
+                          <SelectItem value="user">Standard User</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </TableCell>
+                    <TableCell className="px-6 py-4">
+                      {u.is_active ? (
+                        <Badge variant="secondary" className="text-emerald-700">
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          Active
+                        </Badge>
+                      ) : (
+                        <Badge variant="outline" className="text-slate-500">
+                          <XCircle className="h-3.5 w-3.5" />
+                          Inactive
+                        </Badge>
+                      )}
+                    </TableCell>
+                    <TableCell className="px-6 py-4 text-xs text-slate-400">
+                      {u.last_login_at
+                        ? new Date(u.last_login_at).toLocaleString()
+                        : 'Never'}
+                    </TableCell>
+                    <TableCell className="px-6 py-4 text-xs text-slate-400">
+                      {new Date(u.created_at).toLocaleDateString()}
+                    </TableCell>
+                    <TableCell className="px-6 py-4 text-right">
+                      {!isSelf && (
+                        <Button
+                          type="button"
+                          variant={u.is_active ? 'destructive' : 'outline'}
+                          size="sm"
+                          disabled={isRowBusy}
+                          onClick={() => void handleToggleStatus(u)}
+                        >
+                          {u.is_active ? 'Deactivate' : 'Activate'}
+                        </Button>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                );
+              })
+            )}
+          </TableBody>
+        </Table>
       </div>
 
       {/* Add User Modal */}
-      {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm">
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="create-user-modal-title"
-            className="w-full max-w-md space-y-5 rounded-xl border border-slate-800 bg-slate-900 p-6 shadow-2xl"
-          >
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <h2
-                id="create-user-modal-title"
-                className="flex items-center gap-2 text-lg font-bold text-white"
-              >
-                <UserPlus className="h-5 w-5 text-emerald-400" /> Create New
-                User
-              </h2>
-              <button
-                type="button"
-                aria-label="Close create user dialog"
-                onClick={closeModal}
-                className="text-slate-400 hover:text-white"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            {formError && (
-              <div
-                role="alert"
-                className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-400"
-              >
-                {formError}
-              </div>
-            )}
-
-            <form onSubmit={handleCreateUser} className="space-y-4">
-              <div>
-                <label
-                  htmlFor="new-user-email"
-                  className="mb-1 block text-xs font-medium text-slate-300"
-                >
-                  Email Address
-                </label>
-                <input
-                  id="new-user-email"
-                  type="email"
-                  required
-                  autoComplete="off"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="name@company.com"
-                  className="w-full rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="new-user-password"
-                  className="mb-1 block text-xs font-medium text-slate-300"
-                >
-                  Temporary Password (min 8 chars)
-                </label>
-                <input
-                  id="new-user-password"
-                  type="password"
-                  required
-                  minLength={8}
-                  autoComplete="new-password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="new-user-role"
-                  className="mb-1 block text-xs font-medium text-slate-300"
-                >
-                  System Role
-                </label>
-                <select
-                  id="new-user-role"
-                  value={role}
-                  onChange={(e) => setRole(e.target.value as UserRole)}
-                  className="w-full rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                >
-                  <option value="user">Standard User (Ask questions)</option>
-                  <option value="hr_manager">
-                    HR Manager (Ask &amp; view HR/department policies)
-                  </option>
-                  <option value="admin">
-                    Administrator (Upload documents, view audit trail)
-                  </option>
-                </select>
-              </div>
-
-              <div className="flex justify-end gap-3 border-t border-slate-800 pt-3">
-                <button
+      <Dialog
+        open={isModalOpen}
+        onOpenChange={(open) => {
+          if (!open && !isSubmitting) closeModal();
+        }}
+      >
+        <DialogContent
+          className="max-w-md space-y-5 p-6"
+          showCloseButton={false}
+        >
+          <DialogHeader className="flex-row items-center justify-between border-b border-border pb-3">
+            <DialogTitle className="flex items-center gap-2 text-lg font-bold">
+              <UserPlus className="h-5 w-5 text-primary" /> Create New User
+            </DialogTitle>
+            <DialogClose
+              render={
+                <Button
                   type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Close create user dialog"
                   onClick={closeModal}
-                  className="px-4 py-2 text-xs font-medium text-slate-400 hover:text-white"
+                />
+              }
+            >
+              <X className="h-5 w-5" />
+            </DialogClose>
+          </DialogHeader>
+
+          {formError && (
+            <Alert variant="destructive" className="text-xs">
+              <AlertDescription>{formError}</AlertDescription>
+            </Alert>
+          )}
+
+          <form onSubmit={handleCreateUser} className="space-y-4">
+            <Field>
+              <FieldLabel htmlFor="new-user-email" className="text-xs">
+                Email Address
+              </FieldLabel>
+              <Input
+                id="new-user-email"
+                type="email"
+                required
+                autoComplete="off"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="name@company.com"
+                className="h-10 bg-background text-sm"
+              />
+            </Field>
+
+            <Field>
+              <FieldLabel htmlFor="new-user-password" className="text-xs">
+                Temporary Password (min 8 chars)
+              </FieldLabel>
+              <Input
+                id="new-user-password"
+                type="password"
+                required
+                minLength={8}
+                autoComplete="new-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="••••••••"
+                className="h-10 bg-background text-sm"
+              />
+            </Field>
+
+            <Field>
+              <FieldLabel htmlFor="new-user-role" className="text-xs">
+                System Role
+              </FieldLabel>
+              <Select
+                value={role}
+                onValueChange={(value) => {
+                  if (value) setRole(value as UserRole);
+                }}
+              >
+                <SelectTrigger
+                  id="new-user-role"
+                  className="h-10 w-full bg-background text-sm"
                 >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-medium text-white transition hover:bg-emerald-500 disabled:opacity-50"
-                >
-                  {isSubmitting ? 'Creating...' : 'Create Account'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="user">
+                    Standard User (Ask questions)
+                  </SelectItem>
+                  <SelectItem value="hr_manager">
+                    HR Manager (Ask &amp; view HR/department policies)
+                  </SelectItem>
+                  <SelectItem value="admin">
+                    Administrator (Upload documents, view audit trail)
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </Field>
+
+            <div className="flex justify-end gap-3 border-t border-border pt-3">
+              <Button type="button" variant="ghost" onClick={closeModal}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={isSubmitting}>
+                {isSubmitting ? 'Creating...' : 'Create Account'}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

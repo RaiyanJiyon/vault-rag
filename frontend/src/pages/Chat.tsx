@@ -12,6 +12,21 @@ import {
 import type { ChatMessage, SourceCitation } from '../types/chat';
 import { streamQuery } from '../services/chat';
 import { CitationsPanel } from '../components/CitationsPanel';
+import { Badge } from '../components/ui/badge';
+import { Button } from '../components/ui/button';
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupTextarea,
+} from '../components/ui/input-group';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '../components/ui/select';
 import './Chat.css';
 
 const STARTER_PROMPTS = [
@@ -205,27 +220,39 @@ export function Chat() {
           <ChevronDown aria-hidden="true" />
         </div>
         <div className="chat-topbar-actions">
-          <label className="context-select-wrap">
+          <div className="context-select-wrap">
             <span>Sources</span>
-            <select
-              aria-label="Context chunks count"
-              value={topK}
-              onChange={(e) => setTopK(Number(e.target.value))}
+            <Select
+              value={String(topK)}
+              onValueChange={(value) => {
+                if (value) setTopK(Number(value));
+              }}
             >
-              <option value={2}>2</option>
-              <option value={3}>3</option>
-              <option value={5}>5</option>
-            </select>
-          </label>
-          <button
+              <SelectTrigger
+                size="sm"
+                className="w-14"
+                aria-label="Context chunks count"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="2">2</SelectItem>
+                <SelectItem value="3">3</SelectItem>
+                <SelectItem value="5">5</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <Button
             type="button"
+            variant="outline"
+            size="sm"
             onClick={handleClear}
             title="Clear chat"
             className="chat-reset"
           >
             <RotateCcw aria-hidden="true" />
             <span>New chat</span>
-          </button>
+          </Button>
         </div>
       </header>
 
@@ -299,13 +326,15 @@ export function Chat() {
                       !msg.isRefusal && (
                         <div className="chat-answer-meta">
                           {msg.confidenceScore != null && (
-                            <span>Confidence {msg.confidenceScore}%</span>
+                            <Badge variant="secondary">
+                              Confidence {msg.confidenceScore}%
+                            </Badge>
                           )}
                           {msg.latencyMs != null && (
-                            <span>
+                            <Badge variant="outline">
                               <Zap aria-hidden="true" />{' '}
                               {(msg.latencyMs / 1000).toFixed(1)}s
-                            </span>
+                            </Badge>
                           )}
                         </div>
                       )}
@@ -325,18 +354,20 @@ export function Chat() {
         {messages.length === 0 && (
           <div className="chat-suggestions" aria-label="Suggested questions">
             {STARTER_PROMPTS.map((prompt) => (
-              <button
+              <Button
                 type="button"
                 key={prompt}
+                variant="outline"
+                size="sm"
                 onClick={() => void handleSend(prompt)}
               >
                 {prompt}
-              </button>
+              </Button>
             ))}
           </div>
         )}
-        <div className="chat-composer">
-          <textarea
+        <InputGroup className="chat-composer">
+          <InputGroupTextarea
             rows={1}
             value={input}
             onChange={(e) => setInput(e.target.value)}
@@ -344,16 +375,19 @@ export function Chat() {
             aria-label="Ask VaultRAG a question"
             placeholder="Ask about your documents..."
           />
-          <button
-            type="button"
-            aria-label="Send message"
-            onClick={() => void handleSend()}
-            disabled={isGenerating || !input.trim()}
-            className="chat-send-button"
-          >
-            <Send aria-hidden="true" />
-          </button>
-        </div>
+          <InputGroupAddon align="inline-end" className="pr-2">
+            <InputGroupButton
+              type="button"
+              size="icon-sm"
+              aria-label="Send message"
+              onClick={() => void handleSend()}
+              disabled={isGenerating || !input.trim()}
+              className="chat-send-button"
+            >
+              <Send aria-hidden="true" />
+            </InputGroupButton>
+          </InputGroupAddon>
+        </InputGroup>
         <p className="chat-composer-note">
           VaultRAG answers from your accessible documents and shows the sources
           it used.

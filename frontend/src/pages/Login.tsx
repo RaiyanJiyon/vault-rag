@@ -11,6 +11,10 @@ import {
   Shield,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { Alert, AlertDescription } from '../components/ui/alert';
+import { Button } from '../components/ui/button';
+import { Input } from '../components/ui/input';
+import { Label } from '../components/ui/label';
 import './Login.css';
 
 export function Login() {
@@ -68,18 +72,18 @@ export function Login() {
             </header>
 
             {error && (
-              <div role="alert" className="login-error">
+              <Alert variant="destructive" className="login-error">
                 <AlertCircle aria-hidden="true" />
-                <span>{error}</span>
-              </div>
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
             )}
 
             <form onSubmit={handleSubmit} className="login-form">
               <div className="login-field">
-                <label htmlFor="login-email">Email</label>
+                <Label htmlFor="login-email">Email</Label>
                 <div className="login-input-wrap">
                   <Mail aria-hidden="true" />
-                  <input
+                  <Input
                     id="login-email"
                     type="email"
                     required
@@ -92,10 +96,10 @@ export function Login() {
               </div>
 
               <div className="login-field">
-                <label htmlFor="login-password">Password</label>
+                <Label htmlFor="login-password">Password</Label>
                 <div className="login-input-wrap">
                   <LockKeyhole aria-hidden="true" />
-                  <input
+                  <Input
                     id="login-password"
                     type={showPassword ? 'text' : 'password'}
                     required
@@ -104,8 +108,10 @@ export function Login() {
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="••••••••••••"
                   />
-                  <button
+                  <Button
                     type="button"
+                    variant="ghost"
+                    size="icon"
                     className="login-password-toggle"
                     aria-label={
                       showPassword ? 'Hide password' : 'Show password'
@@ -118,12 +124,14 @@ export function Login() {
                     ) : (
                       <Eye aria-hidden="true" />
                     )}
-                  </button>
+                  </Button>
                 </div>
               </div>
 
-              <button
+              <Button
                 type="submit"
+                size="lg"
+                variant="default"
                 disabled={isSubmitting}
                 className="login-submit"
               >
@@ -135,7 +143,7 @@ export function Login() {
                     <ArrowRight aria-hidden="true" />
                   </>
                 )}
-              </button>
+              </Button>
             </form>
 
             <p className="login-footnote">

@@ -1,5 +1,6 @@
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { Link, Outlet, useLocation } from 'react-router';
+import type { LucideIcon } from 'lucide-react';
 import {
   Shield,
   MessageSquarePlus,
@@ -7,22 +8,90 @@ import {
   Users,
   ShieldCheck,
   LogOut,
-  PanelLeftClose,
-  PanelLeftOpen,
-  Menu,
-  X,
+  MoreVertical,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { Avatar, AvatarFallback } from './ui/avatar';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from './ui/dropdown-menu';
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupContent,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarInset,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarProvider,
+  SidebarSeparator,
+  SidebarTrigger,
+  useSidebar,
+} from './ui/sidebar';
 import './Layout.css';
+
+interface NavigationItem {
+  name: string;
+  href: string;
+  icon: LucideIcon;
+}
+
+function WorkspaceNavigation({
+  items,
+  pathname,
+}: {
+  items: NavigationItem[];
+  pathname: string;
+}) {
+  const { setOpenMobile } = useSidebar();
+
+  return (
+    <SidebarGroup>
+      <SidebarGroupLabel>Workspace</SidebarGroupLabel>
+      <SidebarGroupContent>
+        <SidebarMenu>
+          {items.map((item) => {
+            const Icon = item.icon;
+            return (
+              <SidebarMenuItem key={item.href}>
+                <SidebarMenuButton
+                  render={
+                    <Link
+                      to={item.href}
+                      aria-current={pathname === item.href ? 'page' : undefined}
+                      onClick={() => setOpenMobile(false)}
+                    />
+                  }
+                  isActive={pathname === item.href}
+                  tooltip={item.name}
+                >
+                  <Icon aria-hidden="true" />
+                  <span>{item.name}</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            );
+          })}
+        </SidebarMenu>
+      </SidebarGroupContent>
+    </SidebarGroup>
+  );
+}
 
 export function Layout({ children }: { children?: ReactNode }) {
   const { user, isAdmin, logout } = useAuth();
   const location = useLocation();
-  const [isCollapsed, setIsCollapsed] = useState(false);
-  const [isMobileOpen, setIsMobileOpen] = useState(false);
   const isChat = location.pathname === '/';
 
-  const navigation = [
+  const navigation: NavigationItem[] = [
     { name: 'New chat', href: '/', icon: MessageSquarePlus },
     { name: 'Documents', href: '/documents', icon: FileText },
     ...(isAdmin
@@ -35,117 +104,91 @@ export function Layout({ children }: { children?: ReactNode }) {
 
   return (
     <div
-      className={`workspace-shell ${isChat ? 'workspace-shell-chat' : 'workspace-shell-secondary'} ${isCollapsed ? 'sidebar-collapsed' : ''}`}
+      className={`workspace-shell ${isChat ? 'workspace-shell-chat' : 'workspace-shell-secondary'}`}
     >
-      {isMobileOpen && (
-        <button
-          type="button"
-          className="sidebar-scrim"
-          aria-label="Close navigation"
-          onClick={() => setIsMobileOpen(false)}
-        />
-      )}
-
-      <aside
-        className={`workspace-sidebar ${isMobileOpen ? 'mobile-open' : ''}`}
-      >
-        <div className="workspace-brand-row">
-          <Link to="/" className="workspace-brand" aria-label="VaultRAG home">
-            <span className="workspace-brand-icon">
-              <Shield aria-hidden="true" />
-            </span>
-            <span className="workspace-brand-name">VaultRAG</span>
-          </Link>
-          <button
-            type="button"
-            className="sidebar-control desktop-sidebar-control"
-            aria-label={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            title={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            onClick={() => setIsCollapsed((collapsed) => !collapsed)}
-          >
-            {isCollapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
-          </button>
-          <button
-            type="button"
-            className="sidebar-control mobile-sidebar-control"
-            aria-label="Close navigation"
-            onClick={() => setIsMobileOpen(false)}
-          >
-            <X />
-          </button>
-        </div>
-
-        <nav aria-label="Main navigation" className="workspace-nav">
-          <p className="workspace-nav-label">WORKSPACE</p>
-          {navigation.map((item) => {
-            const isActive = location.pathname === item.href;
-            const Icon = item.icon;
-            return (
+      <SidebarProvider className="h-full min-h-0">
+        <Sidebar collapsible="icon" variant="sidebar">
+          <SidebarHeader className="p-3">
+            <div className="workspace-brand-row group-data-[collapsible=icon]:justify-center">
               <Link
-                key={item.name}
-                to={item.href}
-                aria-current={isActive ? 'page' : undefined}
-                title={isCollapsed ? item.name : undefined}
-                onClick={() => setIsMobileOpen(false)}
-                className={`workspace-nav-link ${isActive ? 'active' : ''}`}
+                to="/"
+                className="workspace-brand group-data-[collapsible=icon]:hidden"
+                aria-label="VaultRAG home"
               >
-                <Icon aria-hidden="true" />
-                <span>{item.name}</span>
+                <span className="workspace-brand-icon">
+                  <Shield aria-hidden="true" />
+                </span>
+                <span className="workspace-brand-name">VaultRAG</span>
               </Link>
-            );
-          })}
-        </nav>
+              <SidebarTrigger className="sidebar-control" />
+            </div>
+          </SidebarHeader>
 
-        <div className="workspace-sidebar-bottom">
-          <div className="workspace-security-note">
-            <ShieldCheck aria-hidden="true" />
+          <SidebarContent>
+            <WorkspaceNavigation
+              items={navigation}
+              pathname={location.pathname}
+            />
+          </SidebarContent>
+
+          <SidebarFooter className="p-3">
+            <div className="workspace-security-note group-data-[collapsible=icon]:hidden">
+              <ShieldCheck aria-hidden="true" />
+              <span>
+                <strong>Private workspace</strong>
+                <small>Access is permission-aware</small>
+              </span>
+            </div>
+            <SidebarSeparator />
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={<SidebarMenuButton size="lg" className="h-auto py-2" />}
+              >
+                <Avatar className="size-8">
+                  <AvatarFallback>
+                    {(user?.email?.[0] || 'U').toUpperCase()}
+                  </AvatarFallback>
+                </Avatar>
+                <span className="min-w-0 flex-1 text-left">
+                  <span className="block truncate text-xs font-medium">
+                    {user?.email}
+                  </span>
+                  <span className="block text-[10px] capitalize text-muted-foreground">
+                    {user?.role}
+                  </span>
+                </span>
+                <MoreVertical aria-hidden="true" className="ml-auto size-4" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent side="right" align="end" className="w-56">
+                <DropdownMenuLabel className="truncate">
+                  {user?.email}
+                </DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onClick={() => void logout()}
+                  className="text-destructive focus:text-destructive"
+                >
+                  <LogOut aria-hidden="true" />
+                  Sign out
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </SidebarFooter>
+        </Sidebar>
+
+        <SidebarInset className="workspace-main">
+          <div className="mobile-workspace-bar">
+            <SidebarTrigger className="sidebar-control" />
             <span>
-              <strong>Private workspace</strong>
-              <small>Access is permission-aware</small>
+              {isChat
+                ? 'VaultRAG'
+                : navigation.find((item) => item.href === location.pathname)
+                    ?.name}
             </span>
           </div>
-          <div className="workspace-account">
-            <div className="workspace-avatar" aria-hidden="true">
-              {(user?.email?.[0] || 'U').toUpperCase()}
-            </div>
-            <div className="workspace-account-copy">
-              <span className="workspace-account-email" title={user?.email}>
-                {user?.email}
-              </span>
-              <span className="workspace-account-role">{user?.role}</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => void logout()}
-              title="Sign out"
-              aria-label="Sign out"
-              className="workspace-logout"
-            >
-              <LogOut aria-hidden="true" />
-            </button>
-          </div>
-        </div>
-      </aside>
-
-      <main className="workspace-main">
-        <div className="mobile-workspace-bar">
-          <button
-            type="button"
-            className="sidebar-control"
-            aria-label="Open navigation"
-            onClick={() => setIsMobileOpen(true)}
-          >
-            <Menu />
-          </button>
-          <span>
-            {isChat
-              ? 'VaultRAG'
-              : navigation.find((item) => item.href === location.pathname)
-                  ?.name}
-          </span>
-        </div>
-        {children ?? <Outlet />}
-      </main>
+          {children ?? <Outlet />}
+        </SidebarInset>
+      </SidebarProvider>
     </div>
   );
 }
