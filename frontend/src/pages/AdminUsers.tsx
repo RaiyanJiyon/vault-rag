@@ -189,7 +189,7 @@ export function AdminUsers() {
             type="button"
             variant="default"
             onClick={() => setIsModalOpen(true)}
-            className="flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white shadow-lg shadow-emerald-950/40 transition hover:bg-emerald-500"
+            className="flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-lg shadow-primary/20 transition hover:bg-primary/90"
           >
             <UserPlus className="h-4 w-4" /> Add User
           </Button>

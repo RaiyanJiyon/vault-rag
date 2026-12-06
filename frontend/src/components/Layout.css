@@ -1,13 +1,13 @@
 .workspace-shell {
-  --workspace-ink: #172221;
-  --workspace-muted: #77817f;
-  --workspace-line: #e8ecea;
+  --workspace-ink: var(--foreground);
+  --workspace-muted: var(--muted-foreground);
+  --workspace-line: var(--border);
   display: flex;
   width: 100%;
   height: 100vh;
   height: 100dvh;
   overflow: hidden;
-  background: #fff;
+  background: var(--card);
   color: var(--workspace-ink);
   font-family:
     Inter,
@@ -27,7 +27,7 @@
   flex: 0 0 264px;
   flex-direction: column;
   border-right: 1px solid var(--workspace-line);
-  background: #fbfcfb;
+  background: var(--background);
   transition:
     width 180ms ease,
     flex-basis 180ms ease,
@@ -48,7 +48,7 @@
   min-width: 0;
   align-items: center;
   gap: 10px;
-  color: #18302e;
+  color: var(--foreground);
   text-decoration: none;
 }
 
@@ -59,8 +59,8 @@
   flex: 0 0 32px;
   place-items: center;
   border-radius: 10px;
-  background: #e7f2ef;
-  color: #17665c;
+  background: var(--brand-teal-soft);
+  color: var(--secondary-foreground);
 }
 
 .workspace-brand-icon svg {
@@ -157,7 +157,7 @@
   margin: 0 2px 12px;
   border: 1px solid #e7ece9;
   border-radius: 10px;
-  background: #fff;
+  background: var(--card);
   padding: 11px 10px;
   color: #3c766d;
 }
@@ -243,12 +243,12 @@
   flex: 1;
   flex-direction: column;
   overflow: hidden;
-  background: #fff;
+  background: var(--card);
 }
 .workspace-shell-secondary .workspace-main {
   overflow: auto;
-  background: #f5f7f6;
-  color: #26332f;
+  background: var(--background);
+  color: var(--foreground);
 }
 .workspace-shell-secondary .workspace-main [class~='bg-slate-950'],
 .workspace-shell-secondary .workspace-main [class~='bg-slate-950/60'],
@@ -257,20 +257,20 @@
 .workspace-shell-secondary .workspace-main [class~='bg-slate-900/60'],
 .workspace-shell-secondary .workspace-main [class~='bg-slate-900/50'],
 .workspace-shell-secondary .workspace-main [class~='bg-slate-900/40'] {
-  background-color: #fff;
+  background-color: var(--card);
 }
 .workspace-shell-secondary .workspace-main [class~='bg-slate-800'],
 .workspace-shell-secondary .workspace-main [class~='bg-slate-800/60'],
 .workspace-shell-secondary .workspace-main [class~='bg-slate-800/50'],
 .workspace-shell-secondary .workspace-main [class~='bg-slate-800/30'] {
-  background-color: #f1f4f2;
+  background-color: var(--muted);
 }
 .workspace-shell-secondary .workspace-main [class~='bg-slate-950/40'],
 .workspace-shell-secondary .workspace-main [class~='bg-slate-950/50'] {
-  background-color: #fff;
+  background-color: var(--card);
 }
 .workspace-shell-secondary .workspace-main [class~='bg-slate-700'] {
-  background-color: #e8eeeb;
+  background-color: var(--secondary);
 }
 .workspace-shell-secondary .workspace-main [class~='bg-slate-950/80'] {
   background-color: rgb(20 30 27 / 62%);
@@ -278,22 +278,28 @@
 .workspace-shell-secondary .workspace-main [class~='text-white'],
 .workspace-shell-secondary .workspace-main [class~='text-slate-100'],
 .workspace-shell-secondary .workspace-main [class~='text-slate-200'] {
-  color: #25332f;
+  color: var(--foreground);
 }
 .workspace-shell-secondary .workspace-main [class~='text-slate-300'] {
-  color: #485650;
+  color: var(--foreground);
 }
 .workspace-shell-secondary .workspace-main [class~='text-slate-400'] {
-  color: #68756f;
+  color: var(--muted-foreground);
 }
 .workspace-shell-secondary .workspace-main [class~='text-slate-500'] {
-  color: #85908b;
+  color: var(--muted-foreground);
 }
 .workspace-shell-secondary .workspace-main [class~='text-emerald-400'] {
-  color: #087b5b;
+  color: var(--secondary-foreground);
 }
 .workspace-shell-secondary .workspace-main [class~='text-emerald-500'] {
-  color: #07805e;
+  color: var(--primary);
+}
+.workspace-shell-secondary .workspace-main [class~='bg-emerald-600'] {
+  background-color: var(--primary);
+}
+.workspace-shell-secondary .workspace-main [class~='hover:bg-emerald-500']:hover {
+  background-color: var(--brand-teal-hover);
 }
 .workspace-shell-secondary .workspace-main [class~='text-blue-400'] {
   color: #2866a0;
@@ -316,7 +322,7 @@
 .workspace-shell-secondary .workspace-main [class~='border-slate-800/60'],
 .workspace-shell-secondary .workspace-main [class~='border-slate-700'],
 .workspace-shell-secondary .workspace-main [class~='border-slate-600'] {
-  border-color: #e2e8e4;
+  border-color: var(--border);
 }
 .workspace-shell-secondary
   .workspace-main
@@ -328,10 +334,10 @@
   [class~='divide-slate-800']
   > :not([hidden])
   ~ :not([hidden]) {
-  border-color: #e8ece9;
+  border-color: var(--border);
 }
 .workspace-shell-secondary .workspace-main tr:hover {
-  background-color: #f7f9f8;
+  background-color: var(--muted);
 }
 .workspace-shell-secondary .workspace-main [class~='hover:bg-slate-800']:hover,
 .workspace-shell-secondary
@@ -341,13 +347,13 @@
   .workspace-main
   [class~='hover:bg-slate-800/30']:hover,
 .workspace-shell-secondary .workspace-main [class~='hover:bg-slate-700']:hover {
-  background-color: #f0f4f2;
+  background-color: var(--accent);
 }
 .workspace-shell-secondary .workspace-main [class~='hover:text-white']:hover {
-  color: #26332f;
+  color: var(--foreground);
 }
 .workspace-shell-secondary .workspace-main input::placeholder {
-  color: #99a39e;
+  color: var(--muted-foreground);
 }
 .workspace-shell-secondary .workspace-main input,
 .workspace-shell-secondary .workspace-main select,

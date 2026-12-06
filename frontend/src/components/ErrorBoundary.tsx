@@ -41,25 +41,25 @@ export class ErrorBoundary extends Component<
   render(): ReactNode {
     if (this.state.hasError) {
       return (
-        <div className="flex min-h-screen items-center justify-center bg-slate-950 p-6 text-slate-100">
+        <div className="flex min-h-screen items-center justify-center bg-background p-6 text-foreground">
           <Alert
             variant="destructive"
             className="w-full max-w-md rounded-2xl p-6 text-center shadow-2xl"
           >
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-rose-500/10 text-rose-400">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-destructive/10 text-destructive">
               <AlertTriangle className="h-6 w-6" />
             </div>
-            <h1 className="mt-4 text-lg font-bold text-white">
+            <h1 className="mt-4 text-lg font-bold text-foreground">
               Something went wrong
             </h1>
-            <p className="mt-2 text-sm text-slate-400">
+            <p className="mt-2 text-sm text-muted-foreground">
               {this.state.errorMessage}
             </p>
             <Button
               type="button"
               variant="default"
               onClick={this.handleReload}
-              className="mt-5 inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500"
+              className="mt-5 inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90"
             >
               <RotateCcw className="h-4 w-4" />
               Return to Home

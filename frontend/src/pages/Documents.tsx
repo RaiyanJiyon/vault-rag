@@ -291,7 +291,7 @@ export function Documents() {
             <Button
               type="button"
               onClick={() => setIsUploadOpen(true)}
-              className="flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-lg shadow-emerald-950/50 hover:bg-emerald-500"
+              className="flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground shadow-lg shadow-primary/20 hover:bg-primary/90"
             >
               <Upload className="h-4 w-4" />
               <span>Upload Document</span>

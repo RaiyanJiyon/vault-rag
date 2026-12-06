@@ -165,10 +165,10 @@ export function UploadModal({ isOpen, onClose, onSuccess }: UploadModalProps) {
                 fileInputRef.current?.click();
               }
             }}
-            className={`flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed p-6 text-center transition-colors focus:border-emerald-500 focus:outline-none ${
+            className={`flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed p-6 text-center transition-colors focus:border-ring focus:outline-none ${
               isDragOver
-                ? 'border-emerald-500 bg-emerald-500/5'
-                : 'border-slate-700 bg-slate-950/50 hover:border-slate-600'
+                ? 'border-primary bg-primary/5'
+                : 'border-border bg-card hover:border-ring'
             }`}
           >
             <input
@@ -180,24 +180,24 @@ export function UploadModal({ isOpen, onClose, onSuccess }: UploadModalProps) {
             />
 
             {selectedFile ? (
-              <div className="flex items-center gap-3 text-emerald-400">
+              <div className="flex items-center gap-3 text-primary">
                 <CheckCircle2 className="h-6 w-6" />
                 <div className="text-left">
-                  <p className="font-medium text-slate-200">
+                  <p className="font-medium text-foreground">
                     {selectedFile.name}
                   </p>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-muted-foreground">
                     {(selectedFile.size / 1024).toFixed(1)} KB
                   </p>
                 </div>
               </div>
             ) : (
               <>
-                <UploadCloud className="h-10 w-10 text-slate-400" />
-                <p className="mt-2 text-sm font-medium text-slate-300">
+                <UploadCloud className="h-10 w-10 text-muted-foreground" />
+                <p className="mt-2 text-sm font-medium text-foreground">
                   Click to select or drag &amp; drop document
                 </p>
-                <p className="mt-1 text-xs text-slate-500">
+                <p className="mt-1 text-xs text-muted-foreground">
                   PDF, DOCX, or TXT up to 50 MB
                 </p>
               </>
@@ -208,7 +208,7 @@ export function UploadModal({ isOpen, onClose, onSuccess }: UploadModalProps) {
           <div>
             <Label
               htmlFor="upload-department"
-              className="text-xs font-semibold uppercase tracking-wider text-slate-400"
+              className="text-xs font-semibold uppercase tracking-wider text-muted-foreground"
             >
               Department Tag
             </Label>

@@ -51,37 +51,49 @@
 
 :root {
   --radius: 0.625rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
+  /* Shared light palette based on the login screen. */
+  --brand-teal: #063f43;
+  --brand-teal-hover: #07565a;
+  --brand-teal-soft: #e7f2ef;
+  --brand-teal-mid: #073f43;
+  --brand-teal-deep: #052f34;
+  --brand-teal-glow: #286d6c;
+  --brand-on-dark: #f5fbfa;
+  --brand-on-dark-muted: #c2d9d7;
+  --brand-canvas: #e8eded;
+  --background: #f5f7f6;
+  --foreground: #172221;
+  --card: #ffffff;
+  --card-foreground: #172221;
+  --popover: #ffffff;
+  --popover-foreground: #172221;
+  --primary: var(--brand-teal);
+  --primary-foreground: #ffffff;
+  --secondary: #e9f2ef;
+  --secondary-foreground: #17665c;
+  --muted: #f1f4f2;
+  --muted-foreground: #68756f;
+  --accent: #e7f2ef;
+  --accent-foreground: #17665c;
+  --destructive: #a8352a;
+  --border: #e2e8e4;
+  --input: #d7dddd;
+  --ring: #075459;
+  --brand-ink: var(--foreground);
+  --brand-muted: var(--muted-foreground);
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
   --chart-4: oklch(0.371 0 0);
   --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+  --sidebar: #ffffff;
+  --sidebar-foreground: #172221;
+  --sidebar-primary: var(--brand-teal);
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #e9f2ef;
+  --sidebar-accent-foreground: #17665c;
+  --sidebar-border: #e2e8e4;
+  --sidebar-ring: #075459;
 }
 
 .dark {
@@ -126,7 +138,7 @@
     @apply font-sans;
   }
   body {
-    @apply font-sans antialiased selection:bg-emerald-500 selection:text-white bg-background text-foreground;
+    @apply font-sans antialiased selection:bg-primary selection:text-primary-foreground bg-background text-foreground;
     min-height: 100vh;
   }
 }
