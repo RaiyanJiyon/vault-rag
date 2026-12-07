@@ -14,7 +14,7 @@ import {
   ChevronDown,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { Avatar, AvatarFallback } from './ui/avatar';
+import { Avatar, AvatarFallback, AvatarImage } from './ui/avatar';
 import { Button } from './ui/button';
 import {
   DropdownMenu,
@@ -121,6 +121,13 @@ export function Layout({ children }: { children?: ReactNode }) {
   const homePath = canUseChat ? '/' : isAdmin ? '/admin/users' : '/documents';
   const currentPage =
     navigation.find((item) => item.href === location.pathname)?.name ?? 'Home';
+  const avatarSrc =
+    user?.role === 'admin'
+      ? '/avatar/admin_avatar.png'
+      : user?.role === 'hr_manager'
+        ? '/avatar/hr_avatar.png'
+        : '/avatar/user_avatar.png';
+  const roleLabel = user?.role.replaceAll('_', ' ') ?? 'User';
 
   return (
     <div
@@ -151,11 +158,16 @@ export function Layout({ children }: { children?: ReactNode }) {
           </SidebarContent>
 
           <SidebarFooter className="p-3">
-            <div className="workspace-security-note group-data-[collapsible=icon]:hidden">
-              <ShieldCheck aria-hidden="true" />
-              <span>
-                <strong>Private workspace</strong>
-                <small>Access is permission-aware</small>
+            <div className="workspace-account group-data-[collapsible=icon]:justify-center">
+              <Avatar className="workspace-avatar">
+                <AvatarImage src={avatarSrc} alt="" />
+                <AvatarFallback>
+                  {(user?.email?.[0] || 'U').toUpperCase()}
+                </AvatarFallback>
+              </Avatar>
+              <span className="workspace-account-copy min-w-0 flex-1 group-data-[collapsible=icon]:hidden">
+                <span className="workspace-account-email">{user?.email}</span>
+                <span className="workspace-account-role">{roleLabel}</span>
               </span>
             </div>
           </SidebarFooter>
@@ -242,6 +254,7 @@ export function Layout({ children }: { children?: ReactNode }) {
                   }
                 >
                   <Avatar className="size-8">
+                    <AvatarImage src={avatarSrc} alt="" />
                     <AvatarFallback>
                       {(user?.email?.[0] || 'U').toUpperCase()}
                     </AvatarFallback>

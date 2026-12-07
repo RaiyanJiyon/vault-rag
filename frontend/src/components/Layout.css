@@ -150,55 +150,18 @@
 .workspace-sidebar-bottom {
   padding: 12px;
 }
-.workspace-security-note {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 0 2px 12px;
-  border: 1px solid #e7ece9;
-  border-radius: 10px;
-  background: var(--card);
-  padding: 11px 10px;
-  color: #3c766d;
-}
-.workspace-security-note > svg {
-  width: 17px;
-  height: 17px;
-  flex: 0 0 17px;
-}
-.workspace-security-note strong,
-.workspace-security-note small {
-  display: block;
-}
-.workspace-security-note strong {
-  color: #384b47;
-  font-size: 10px;
-  font-weight: 620;
-}
-.workspace-security-note small {
-  margin-top: 3px;
-  color: #89938f;
-  font-size: 9px;
-}
 .workspace-account {
   display: flex;
   min-width: 0;
   align-items: center;
   gap: 9px;
   border-top: 1px solid var(--workspace-line);
-  padding: 13px 3px 2px;
+  padding: 12px 3px 2px;
 }
 .workspace-avatar {
-  display: grid;
-  width: 31px;
-  height: 31px;
-  flex: 0 0 31px;
-  place-items: center;
-  border-radius: 50%;
-  background: #e9e4dc;
-  color: #5d5346;
-  font-size: 11px;
-  font-weight: 700;
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
 }
 .workspace-account-copy {
   display: flex;
@@ -209,14 +172,14 @@
 }
 .workspace-account-email {
   overflow: hidden;
-  color: #3f4b47;
-  font-size: 10px;
+  color: var(--foreground);
+  font-size: 11px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .workspace-account-role {
-  color: #929a97;
-  font-size: 9px;
+  color: var(--muted-foreground);
+  font-size: 10px;
   text-transform: capitalize;
 }
 .workspace-logout {
@@ -448,7 +411,6 @@
 }
 .workspace-shell.sidebar-collapsed .workspace-nav-label,
 .workspace-shell.sidebar-collapsed .workspace-nav-link span,
-.workspace-shell.sidebar-collapsed .workspace-security-note span,
 .workspace-shell.sidebar-collapsed .workspace-account-copy {
   display: none;
 }
@@ -459,16 +421,11 @@
 .workspace-shell.sidebar-collapsed .workspace-sidebar-bottom {
   padding: 10px 8px;
 }
-.workspace-shell.sidebar-collapsed .workspace-security-note {
-  justify-content: center;
-  margin-right: 0;
-  margin-left: 0;
-  padding: 10px 0;
-}
 .workspace-shell.sidebar-collapsed .workspace-account {
   justify-content: center;
-  flex-wrap: wrap;
-  gap: 5px;
+  flex-wrap: nowrap;
+  padding-right: 0;
+  padding-left: 0;
 }
 .workspace-shell.sidebar-collapsed .workspace-logout {
   width: 100%;
@@ -502,18 +459,12 @@
   }
   .workspace-shell.sidebar-collapsed .workspace-nav-label,
   .workspace-shell.sidebar-collapsed .workspace-nav-link span,
-  .workspace-shell.sidebar-collapsed .workspace-security-note span,
   .workspace-shell.sidebar-collapsed .workspace-account-copy {
     display: initial;
   }
   .workspace-shell.sidebar-collapsed .workspace-nav-link {
     justify-content: flex-start;
     padding: 0 10px;
-  }
-  .workspace-shell.sidebar-collapsed .workspace-security-note {
-    justify-content: flex-start;
-    margin: 0 2px 12px;
-    padding: 11px 10px;
   }
   .workspace-shell.sidebar-collapsed .workspace-account {
     justify-content: initial;
