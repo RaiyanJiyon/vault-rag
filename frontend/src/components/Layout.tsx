@@ -2,7 +2,6 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Link, Outlet, useLocation } from 'react-router';
 import type { LucideIcon } from 'lucide-react';
 import {
-  Shield,
   FileText,
   Users,
   MessageSquare,
@@ -143,7 +142,7 @@ export function Layout({ children }: { children?: ReactNode }) {
                 aria-label="VaultRAG home"
               >
                 <span className="workspace-brand-icon">
-                  <Shield aria-hidden="true" />
+                  <img src="/logo.png" alt="" />
                 </span>
                 <span className="workspace-brand-name">VaultRAG</span>
               </Link>

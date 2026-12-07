@@ -63,9 +63,10 @@
   color: var(--secondary-foreground);
 }
 
-.workspace-brand-icon svg {
-  width: 18px;
-  height: 18px;
+.workspace-brand-icon img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
 .workspace-brand-name {
   overflow: hidden;

@@ -79,8 +79,8 @@
   --border: #e2e8e4;
   --input: #d7dddd;
   --ring: #075459;
-  --brand-ink: var(--foreground);
-  --brand-muted: var(--muted-foreground);
+  --brand-ink: #10191a;
+  --brand-muted: #586466;
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);

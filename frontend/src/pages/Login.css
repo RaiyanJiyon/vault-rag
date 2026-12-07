@@ -43,19 +43,11 @@
   text-decoration: none;
 }
 
-.login-brand-mark {
-  display: grid;
-  width: 38px;
-  height: 38px;
-  place-items: center;
-  border-radius: 11px;
-  background: var(--brand-teal);
-  color: white;
-}
-
-.login-brand-mark svg {
-  width: 20px;
-  height: 20px;
+.login-brand-logo {
+  width: 42px;
+  height: 42px;
+  flex: 0 0 42px;
+  object-fit: contain;
 }
 
 .login-form-content {
@@ -125,9 +117,25 @@
 .login-input-wrap input::placeholder {
   color: #899293;
 }
+.login-input-wrap input:-webkit-autofill,
+.login-input-wrap input:-webkit-autofill:hover,
+.login-input-wrap input:-webkit-autofill:focus {
+  -webkit-text-fill-color: var(--brand-ink);
+  -webkit-box-shadow: 0 0 0 1000px var(--card) inset;
+  box-shadow: 0 0 0 1000px var(--card) inset;
+  caret-color: var(--brand-ink);
+}
 .login-input-wrap input:focus {
   border-color: var(--ring);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 12%, transparent);
+}
+.login-input-wrap input:-webkit-autofill:focus {
+  -webkit-box-shadow:
+    0 0 0 1000px var(--card) inset,
+    0 0 0 3px color-mix(in srgb, var(--ring) 12%, transparent);
+  box-shadow:
+    0 0 0 1000px var(--card) inset,
+    0 0 0 3px color-mix(in srgb, var(--ring) 12%, transparent);
 }
 .login-password-toggle {
   position: absolute;

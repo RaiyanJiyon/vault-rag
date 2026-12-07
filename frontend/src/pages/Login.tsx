@@ -59,9 +59,7 @@ export function Login() {
       <section className="login-card" aria-label="VaultRAG sign in">
         <div className="login-form-panel">
           <div className="login-brand" aria-label="VaultRAG">
-            <span className="login-brand-mark">
-              <Shield aria-hidden="true" />
-            </span>
+            <img className="login-brand-logo" src="/logo.png" alt="" />
             <span>VaultRAG</span>
           </div>
 
