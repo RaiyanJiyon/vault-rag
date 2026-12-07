@@ -6,6 +6,7 @@ import {
   XCircle,
   RefreshCw,
   AlertCircle,
+  AlertTriangle,
   X,
 } from 'lucide-react';
 import { fetchUsers, createUser, updateUser } from '../services/admin';
@@ -21,6 +22,16 @@ import {
   DialogHeader,
   DialogTitle,
 } from '../components/ui/dialog';
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogMedia,
+  AlertDialogTitle,
+} from '../components/ui/alert-dialog';
 import { Field, FieldLabel } from '../components/ui/field';
 import { Input } from '../components/ui/input';
 import {
@@ -45,6 +56,11 @@ export function AdminUsers() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [mutatingUserId, setMutatingUserId] = useState<string | null>(null);
+  const [userToDeactivate, setUserToDeactivate] =
+    useState<AdminUserRecord | null>(null);
+  const [deactivationError, setDeactivationError] = useState<string | null>(
+    null
+  );
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -124,21 +140,35 @@ export function AdminUsers() {
     }
   };
 
-  const handleToggleStatus = async (targetUser: AdminUserRecord) => {
+  const handleToggleStatus = async (
+    targetUser: AdminUserRecord,
+    reportError: (message: string) => void = setError
+  ) => {
     if (targetUser.id === currentUser?.id) {
-      setError('You cannot deactivate your own administrative account.');
-      return;
+      reportError('You cannot deactivate your own administrative account.');
+      return false;
     }
     setMutatingUserId(targetUser.id);
     setError(null);
     try {
       await updateUser(targetUser.id, { is_active: !targetUser.is_active });
       await loadUsers();
+      return true;
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update user');
+      reportError(err instanceof Error ? err.message : 'Failed to update user');
+      return false;
     } finally {
       setMutatingUserId(null);
     }
+  };
+
+  const handleConfirmDeactivation = async () => {
+    if (!userToDeactivate) return;
+    const didDeactivate = await handleToggleStatus(
+      userToDeactivate,
+      setDeactivationError
+    );
+    if (didDeactivate) setUserToDeactivate(null);
   };
 
   const handleRoleChange = async (
@@ -301,7 +331,15 @@ export function AdminUsers() {
                           variant={u.is_active ? 'destructive' : 'outline'}
                           size="sm"
                           disabled={isRowBusy}
-                          onClick={() => void handleToggleStatus(u)}
+                          onClick={() => {
+                            if (u.is_active) {
+                              setError(null);
+                              setDeactivationError(null);
+                              setUserToDeactivate(u);
+                            } else {
+                              void handleToggleStatus(u);
+                            }
+                          }}
                         >
                           {u.is_active ? 'Deactivate' : 'Activate'}
                         </Button>
@@ -426,6 +464,65 @@ export function AdminUsers() {
           </form>
         </DialogContent>
       </Dialog>
+
+      <AlertDialog
+        open={!!userToDeactivate}
+        onOpenChange={(open) => {
+          if (
+            !open &&
+            userToDeactivate &&
+            mutatingUserId !== userToDeactivate.id
+          ) {
+            setUserToDeactivate(null);
+            setDeactivationError(null);
+          }
+        }}
+      >
+        {userToDeactivate && (
+          <AlertDialogContent size="sm">
+            <AlertDialogHeader>
+              <AlertDialogMedia className="bg-amber-500/10 text-amber-700">
+                <AlertTriangle aria-hidden="true" />
+              </AlertDialogMedia>
+              <AlertDialogTitle>Deactivate this user?</AlertDialogTitle>
+              <AlertDialogDescription>
+                Deactivating <strong>{userToDeactivate.email}</strong> will
+                immediately block their access. Their account and data will be
+                retained, and you can reactivate them later.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+
+            {deactivationError && (
+              <Alert variant="destructive">
+                <AlertCircle aria-hidden="true" />
+                <AlertDescription>{deactivationError}</AlertDescription>
+              </Alert>
+            )}
+
+            <AlertDialogFooter>
+              <AlertDialogCancel
+                disabled={mutatingUserId === userToDeactivate.id}
+                onClick={() => {
+                  setUserToDeactivate(null);
+                  setDeactivationError(null);
+                }}
+              >
+                Cancel
+              </AlertDialogCancel>
+              <Button
+                type="button"
+                variant="destructive"
+                disabled={mutatingUserId === userToDeactivate.id}
+                onClick={() => void handleConfirmDeactivation()}
+              >
+                {mutatingUserId === userToDeactivate.id
+                  ? 'Deactivating...'
+                  : 'Deactivate user'}
+              </Button>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        )}
+      </AlertDialog>
     </div>
   );
 }
