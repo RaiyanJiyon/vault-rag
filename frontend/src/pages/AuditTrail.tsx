@@ -25,14 +25,16 @@ import { Alert, AlertDescription } from '../components/ui/alert';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { Card, CardContent } from '../components/ui/card';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '../components/ui/dialog';
 import { Label } from '../components/ui/label';
+import {
+  Sheet,
+  SheetClose,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+} from '../components/ui/sheet';
 import {
   Pagination,
   PaginationContent,
@@ -445,113 +447,129 @@ export function AuditTrail() {
         </div>
       )}
 
-      {/* Inspector Modal */}
-      <Dialog
+      {/* Audit event inspector drawer */}
+      <Sheet
         open={!!selectedEvent}
         onOpenChange={(open) => {
           if (!open) setSelectedEvent(null);
         }}
       >
         {selectedEvent && (
-          <DialogContent className="max-h-[90vh] max-w-2xl space-y-4 overflow-y-auto p-6">
-            <DialogHeader className="border-b border-border pb-3">
-              <DialogTitle className="flex items-center gap-2 text-base font-bold">
+          <SheetContent
+            side="right"
+            className="gap-0 overflow-hidden p-0"
+            style={{ width: 'min(46rem, 100vw)', maxWidth: '100vw' }}
+          >
+            <SheetHeader className="border-b border-border p-5 pr-14 sm:p-6">
+              <SheetTitle className="flex items-center gap-2 text-base font-bold">
                 <ShieldCheck className="h-5 w-5 text-emerald-400" /> Audit Event
                 Inspector
-              </DialogTitle>
-              <DialogDescription>
+              </SheetTitle>
+              <SheetDescription>
                 Event metadata and recorded request details.
-              </DialogDescription>
-            </DialogHeader>
+              </SheetDescription>
+            </SheetHeader>
 
-            <div className="grid grid-cols-2 gap-4 text-xs">
-              <div>
-                <span className="block text-slate-500">Event ID:</span>
-                <span className="font-mono text-slate-300">
-                  {selectedEvent.id}
-                </span>
-              </div>
-              <div>
-                <span className="block text-slate-500">Action Type:</span>
-                <span className="font-semibold text-emerald-400">
-                  {selectedEvent.action_type}
-                </span>
-              </div>
-              <div>
-                <span className="block text-slate-500">Actor:</span>
-                <span className="text-slate-300">
-                  {selectedEvent.actor_email || 'System'}
-                </span>
-              </div>
-              <div>
-                <span className="block text-slate-500">Timestamp:</span>
-                <span className="text-slate-300">
-                  {formatIsoSafe(selectedEvent.timestamp)}
-                </span>
-              </div>
-              <div className="col-span-2">
-                <span className="block text-slate-500">User Agent:</span>
-                <span className="break-all font-mono text-[11px] text-slate-400">
-                  {selectedEvent.user_agent || '—'}
-                </span>
-              </div>
-            </div>
-
-            {selectedEvent.error_detail && (
-              <div>
-                <span className="mb-1 block text-xs font-semibold text-rose-400">
-                  Error Detail:
-                </span>
-                <Alert variant="destructive" className="font-mono text-xs">
-                  <AlertDescription>
-                    {selectedEvent.error_detail}
-                  </AlertDescription>
-                </Alert>
-              </div>
-            )}
-
-            <div>
-              <span className="mb-1 block text-xs font-semibold text-slate-400">
-                Request Metadata:
-              </span>
-              <pre className="overflow-x-auto rounded-lg border border-slate-800 bg-slate-950 p-3 font-mono text-xs text-slate-300">
-                {JSON.stringify(selectedEvent.request_metadata, null, 2)}
-              </pre>
-            </div>
-
-            <div>
-              <span className="mb-1 block text-xs font-semibold text-slate-400">
-                Response Metadata:
-              </span>
-              <pre className="overflow-x-auto rounded-lg border border-slate-800 bg-slate-950 p-3 font-mono text-xs text-slate-300">
-                {JSON.stringify(selectedEvent.response_metadata, null, 2)}
-              </pre>
-            </div>
-
-            {selectedEvent.source_refs &&
-              selectedEvent.source_refs.length > 0 && (
-                <div>
-                  <span className="mb-1 block text-xs font-semibold text-slate-400">
-                    Source References:
+            <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5 sm:p-6">
+              <div className="grid grid-cols-1 gap-x-6 gap-y-4 text-xs sm:grid-cols-2">
+                <div className="min-w-0">
+                  <span className="mb-1 block text-muted-foreground">
+                    Event ID
                   </span>
-                  <pre className="overflow-x-auto rounded-lg border border-slate-800 bg-slate-950 p-3 font-mono text-xs text-slate-300">
-                    {JSON.stringify(selectedEvent.source_refs, null, 2)}
-                  </pre>
+                  <span className="block break-all font-mono text-foreground">
+                    {selectedEvent.id}
+                  </span>
                 </div>
+                <div className="min-w-0">
+                  <span className="mb-1 block text-muted-foreground">
+                    Action type
+                  </span>
+                  <span className="block break-words font-semibold text-secondary-foreground">
+                    {selectedEvent.action_type}
+                  </span>
+                </div>
+                <div className="min-w-0">
+                  <span className="mb-1 block text-muted-foreground">
+                    Actor
+                  </span>
+                  <span className="block break-words text-foreground">
+                    {selectedEvent.actor_email || 'System'}
+                  </span>
+                </div>
+                <div className="min-w-0">
+                  <span className="mb-1 block text-muted-foreground">
+                    Timestamp
+                  </span>
+                  <span className="block break-all text-foreground">
+                    {formatIsoSafe(selectedEvent.timestamp)}
+                  </span>
+                </div>
+                <div className="col-span-full min-w-0">
+                  <span className="mb-1 block text-muted-foreground">
+                    User agent
+                  </span>
+                  <span className="block break-all font-mono text-[11px] leading-relaxed text-muted-foreground">
+                    {selectedEvent.user_agent || '—'}
+                  </span>
+                </div>
+              </div>
+
+              {selectedEvent.error_detail && (
+                <section className="space-y-2">
+                  <h3 className="text-xs font-semibold text-destructive">
+                    Error detail
+                  </h3>
+                  <Alert variant="destructive" className="font-mono text-xs">
+                    <AlertDescription className="break-words">
+                      {selectedEvent.error_detail}
+                    </AlertDescription>
+                  </Alert>
+                </section>
               )}
 
-            <div className="flex justify-end border-t border-border pt-3">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setSelectedEvent(null)}
-              >
-                Close
-              </Button>
+              <section className="min-w-0 space-y-2">
+                <h3 className="text-xs font-semibold text-muted-foreground">
+                  Request metadata
+                </h3>
+                <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-border bg-muted p-4 font-mono text-xs leading-relaxed text-foreground [overflow-wrap:anywhere]">
+                  {JSON.stringify(selectedEvent.request_metadata, null, 2)}
+                </pre>
+              </section>
+
+              <section className="min-w-0 space-y-2">
+                <h3 className="text-xs font-semibold text-muted-foreground">
+                  Response metadata
+                </h3>
+                <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-border bg-muted p-4 font-mono text-xs leading-relaxed text-foreground [overflow-wrap:anywhere]">
+                  {JSON.stringify(selectedEvent.response_metadata, null, 2)}
+                </pre>
+              </section>
+
+              {selectedEvent.source_refs &&
+                selectedEvent.source_refs.length > 0 && (
+                  <section className="min-w-0 space-y-2">
+                    <h3 className="text-xs font-semibold text-muted-foreground">
+                      Source references
+                    </h3>
+                    <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-border bg-muted p-4 font-mono text-xs leading-relaxed text-foreground [overflow-wrap:anywhere]">
+                      {JSON.stringify(selectedEvent.source_refs, null, 2)}
+                    </pre>
+                  </section>
+                )}
             </div>
-          </DialogContent>
+
+            <SheetFooter className="mt-0 border-t border-border p-4 sm:flex-row sm:justify-end">
+              <SheetClose
+                render={
+                  <Button type="button" variant="outline">
+                    Close
+                  </Button>
+                }
+              />
+            </SheetFooter>
+          </SheetContent>
         )}
-      </Dialog>
+      </Sheet>
     </div>
   );
 }
