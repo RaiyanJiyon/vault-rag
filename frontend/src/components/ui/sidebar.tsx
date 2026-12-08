@@ -27,10 +27,17 @@ import { PanelLeftIcon } from 'lucide-react';
 
 const SIDEBAR_COOKIE_NAME = 'sidebar_state';
 const SIDEBAR_COOKIE_MAX_AGE = 60 * 60 * 24 * 7;
-const SIDEBAR_WIDTH = '16rem';
+const SIDEBAR_WIDTH_DEFAULT = 256;
+const SIDEBAR_WIDTH_MIN = 220;
+const SIDEBAR_WIDTH_MAX = 400;
+const SIDEBAR_WIDTH_STORAGE_KEY = 'vaultrag-sidebar-width';
 const SIDEBAR_WIDTH_MOBILE = '18rem';
 const SIDEBAR_WIDTH_ICON = '4rem';
 const SIDEBAR_KEYBOARD_SHORTCUT = 'b';
+
+function clampSidebarWidth(width: number) {
+  return Math.min(SIDEBAR_WIDTH_MAX, Math.max(SIDEBAR_WIDTH_MIN, width));
+}
 
 type SidebarContextProps = {
   state: 'expanded' | 'collapsed';
@@ -39,6 +46,8 @@ type SidebarContextProps = {
   openMobile: boolean;
   setOpenMobile: (open: boolean) => void;
   isMobile: boolean;
+  sidebarWidth: number;
+  setSidebarWidth: (width: number) => void;
   toggleSidebar: () => void;
 };
 
@@ -68,6 +77,19 @@ function SidebarProvider({
 }) {
   const isMobile = useIsMobile();
   const [openMobile, setOpenMobile] = React.useState(false);
+  const [sidebarWidth, _setSidebarWidth] = React.useState(() => {
+    if (typeof window === 'undefined') return SIDEBAR_WIDTH_DEFAULT;
+    const savedWidth = Number(
+      window.localStorage.getItem(SIDEBAR_WIDTH_STORAGE_KEY)
+    );
+    return Number.isFinite(savedWidth) && savedWidth > 0
+      ? clampSidebarWidth(savedWidth)
+      : SIDEBAR_WIDTH_DEFAULT;
+  });
+
+  const setSidebarWidth = React.useCallback((width: number) => {
+    _setSidebarWidth(clampSidebarWidth(width));
+  }, []);
 
   // This is the internal state of the sidebar.
   // We use openProp and setOpenProp for control from outside the component.
@@ -119,11 +141,23 @@ function SidebarProvider({
       open,
       setOpen,
       isMobile,
+      sidebarWidth,
+      setSidebarWidth,
       openMobile,
       setOpenMobile,
       toggleSidebar,
     }),
-    [state, open, setOpen, isMobile, openMobile, setOpenMobile, toggleSidebar]
+    [
+      state,
+      open,
+      setOpen,
+      isMobile,
+      sidebarWidth,
+      setSidebarWidth,
+      openMobile,
+      setOpenMobile,
+      toggleSidebar,
+    ]
   );
 
   return (
@@ -132,7 +166,7 @@ function SidebarProvider({
         data-slot="sidebar-wrapper"
         style={
           {
-            '--sidebar-width': SIDEBAR_WIDTH,
+            '--sidebar-width': `${sidebarWidth}px`,
             '--sidebar-width-icon': SIDEBAR_WIDTH_ICON,
             ...style,
           } as React.CSSProperties
@@ -162,7 +196,99 @@ function Sidebar({
   variant?: 'sidebar' | 'floating' | 'inset';
   collapsible?: 'offcanvas' | 'icon' | 'none';
 }) {
-  const { isMobile, state, openMobile, setOpenMobile } = useSidebar();
+  const {
+    isMobile,
+    state,
+    openMobile,
+    setOpenMobile,
+    sidebarWidth,
+    setSidebarWidth,
+  } = useSidebar();
+  const [isResizing, setIsResizing] = React.useState(false);
+  const resizeStart = React.useRef<{
+    pointerId: number;
+    startX: number;
+    startWidth: number;
+    direction: 1 | -1;
+    previousCursor: string;
+    previousUserSelect: string;
+  } | null>(null);
+
+  const persistSidebarWidth = React.useCallback((width: number) => {
+    window.localStorage.setItem(
+      SIDEBAR_WIDTH_STORAGE_KEY,
+      String(clampSidebarWidth(width))
+    );
+  }, []);
+
+  const handleResizePointerDown = (
+    event: React.PointerEvent<HTMLButtonElement>
+  ) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    resizeStart.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startWidth: sidebarWidth,
+      direction: side === 'left' ? 1 : -1,
+      previousCursor: document.body.style.cursor,
+      previousUserSelect: document.body.style.userSelect,
+    };
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+    setIsResizing(true);
+  };
+
+  const handleResizePointerMove = (
+    event: React.PointerEvent<HTMLButtonElement>
+  ) => {
+    const start = resizeStart.current;
+    if (!start || start.pointerId !== event.pointerId) return;
+    setSidebarWidth(
+      start.startWidth + (event.clientX - start.startX) * start.direction
+    );
+  };
+
+  const finishResize = (event: React.PointerEvent<HTMLButtonElement>) => {
+    const start = resizeStart.current;
+    if (!start || start.pointerId !== event.pointerId) return;
+    const finalWidth = clampSidebarWidth(
+      start.startWidth + (event.clientX - start.startX) * start.direction
+    );
+    setSidebarWidth(finalWidth);
+    persistSidebarWidth(finalWidth);
+    document.body.style.cursor = start.previousCursor;
+    document.body.style.userSelect = start.previousUserSelect;
+    resizeStart.current = null;
+    setIsResizing(false);
+  };
+
+  const handleResizeKeyDown = (
+    event: React.KeyboardEvent<HTMLButtonElement>
+  ) => {
+    let nextWidth: number | null = null;
+    if (event.key === 'ArrowRight') {
+      nextWidth = sidebarWidth + (side === 'left' ? 16 : -16);
+    } else if (event.key === 'ArrowLeft') {
+      nextWidth = sidebarWidth + (side === 'left' ? -16 : 16);
+    } else if (event.key === 'Home') {
+      nextWidth = SIDEBAR_WIDTH_MIN;
+    } else if (event.key === 'End') {
+      nextWidth = SIDEBAR_WIDTH_MAX;
+    }
+
+    if (nextWidth === null) return;
+    event.preventDefault();
+    const clampedWidth = clampSidebarWidth(nextWidth);
+    setSidebarWidth(clampedWidth);
+    persistSidebarWidth(clampedWidth);
+  };
+
+  const resetSidebarWidth = () => {
+    setSidebarWidth(SIDEBAR_WIDTH_DEFAULT);
+    window.localStorage.removeItem(SIDEBAR_WIDTH_STORAGE_KEY);
+  };
 
   if (collapsible === 'none') {
     return (
@@ -210,6 +336,7 @@ function Sidebar({
       className="group peer hidden text-sidebar-foreground md:block"
       data-state={state}
       data-collapsible={state === 'collapsed' ? collapsible : ''}
+      data-resizing={isResizing}
       data-variant={variant}
       data-side={side}
       data-slot="sidebar"
@@ -246,6 +373,29 @@ function Sidebar({
         >
           {children}
         </div>
+        {collapsible === 'icon' && (
+          <button
+            type="button"
+            data-sidebar="resize-handle"
+            data-side={side}
+            data-resizing={isResizing}
+            role="separator"
+            aria-label="Resize sidebar"
+            aria-orientation="vertical"
+            aria-valuemin={SIDEBAR_WIDTH_MIN}
+            aria-valuemax={SIDEBAR_WIDTH_MAX}
+            aria-valuenow={sidebarWidth}
+            aria-valuetext={`${sidebarWidth} pixels`}
+            tabIndex={0}
+            className="sidebar-resize-handle group-data-[collapsible=icon]:hidden"
+            onPointerDown={handleResizePointerDown}
+            onPointerMove={handleResizePointerMove}
+            onPointerUp={finishResize}
+            onPointerCancel={finishResize}
+            onDoubleClick={resetSidebarWidth}
+            onKeyDown={handleResizeKeyDown}
+          />
+        )}
       </div>
     </div>
   );
