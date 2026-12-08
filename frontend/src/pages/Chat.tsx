@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { useNavigate, useParams } from 'react-router';
 import {
   Send,
   Bot,
@@ -10,6 +11,10 @@ import {
 } from 'lucide-react';
 import type { ChatMessage, SourceCitation } from '../types/chat';
 import { streamQuery } from '../services/chat';
+import {
+  createConversation,
+  fetchConversation,
+} from '../services/conversations';
 import { CitationsPanel } from '../components/CitationsPanel';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
@@ -40,7 +45,14 @@ const createId = (): string =>
     : `${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
 
 export function Chat() {
+  const { conversationId: routeConversationId = 'new' } = useParams();
+  const navigate = useNavigate();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [activeConversationId, setActiveConversationId] = useState<
+    string | null
+  >(routeConversationId === 'new' ? null : routeConversationId);
+  const [isLoadingHistory, setIsLoadingHistory] = useState(false);
+  const [historyError, setHistoryError] = useState('');
   const [input, setInput] = useState('');
   const [isGenerating, setIsGenerating] = useState(false);
   const [topK, setTopK] = useState(3);
@@ -62,9 +74,58 @@ export function Chat() {
     };
   }, []);
 
+  useEffect(() => {
+    if (routeConversationId === 'new') {
+      setActiveConversationId(null);
+      setMessages([]);
+      setHistoryError('');
+      setIsLoadingHistory(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    setActiveConversationId(routeConversationId);
+    setIsLoadingHistory(true);
+    setHistoryError('');
+    void fetchConversation(routeConversationId, controller.signal)
+      .then((conversation) => {
+        setMessages(
+          conversation.messages.map((message) => ({
+            id: message.id,
+            role: message.role,
+            content: message.content,
+            timestamp: new Date(message.created_at).toLocaleTimeString([], {
+              hour: '2-digit',
+              minute: '2-digit',
+            }),
+            sources: message.sources,
+            confidenceScore: message.confidence_score,
+            isRefusal: message.is_refusal,
+            refusalReason: message.refusal_reason,
+            latencyMs: message.latency_ms ?? undefined,
+          }))
+        );
+      })
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) {
+          setHistoryError(
+            error instanceof Error ? error.message : 'Could not load this chat.'
+          );
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setIsLoadingHistory(false);
+      });
+
+    return () => {
+      controller.abort();
+      abortControllerRef.current?.abort();
+    };
+  }, [routeConversationId]);
+
   const handleSend = async (queryText?: string) => {
     const trimmedQuery = (queryText || input).trim();
-    if (!trimmedQuery || isGenerating) return;
+    if (!trimmedQuery || isGenerating || isLoadingHistory) return;
 
     const userMessage: ChatMessage = {
       id: createId(),
@@ -97,6 +158,12 @@ export function Chat() {
     abortControllerRef.current = abortController;
 
     try {
+      const conversationId =
+        activeConversationId ?? (await createConversation()).id;
+      if (!activeConversationId) {
+        setActiveConversationId(conversationId);
+        window.dispatchEvent(new CustomEvent('vaultrag:conversations-changed'));
+      }
       await streamQuery(
         trimmedQuery,
         {
@@ -168,8 +235,14 @@ export function Chat() {
           },
         },
         abortController.signal,
-        topK
+        topK,
+        true,
+        conversationId
       );
+      window.dispatchEvent(new CustomEvent('vaultrag:conversations-changed'));
+      if (routeConversationId === 'new') {
+        navigate(`/chat/${conversationId}`, { replace: true });
+      }
     } catch (err: unknown) {
       setMessages((prev) =>
         prev.map((msg) =>
@@ -205,6 +278,7 @@ export function Chat() {
     if (isGenerating && abortControllerRef.current) {
       abortControllerRef.current.abort();
     }
+    navigate('/chat/new');
     setMessages([]);
     setIsGenerating(false);
   };
@@ -217,7 +291,15 @@ export function Chat() {
         aria-label="Conversation messages"
         className={`chat-conversation ${messages.length === 0 ? 'chat-conversation-empty' : ''}`}
       >
-        {messages.length === 0 ? (
+        {isLoadingHistory ? (
+          <div className="chat-welcome" role="status">
+            Loading conversation…
+          </div>
+        ) : historyError ? (
+          <div className="chat-welcome" role="alert">
+            {historyError}
+          </div>
+        ) : messages.length === 0 ? (
           <div className="chat-welcome">
             <span className="chat-welcome-icon">
               <Sparkles aria-hidden="true" />
@@ -314,6 +396,7 @@ export function Chat() {
                 key={prompt}
                 variant="outline"
                 size="sm"
+                disabled={isLoadingHistory}
                 onClick={() => void handleSend(prompt)}
               >
                 {prompt}
@@ -371,7 +454,7 @@ export function Chat() {
               size="icon-sm"
               aria-label="Send message"
               onClick={() => void handleSend()}
-              disabled={isGenerating || !input.trim()}
+              disabled={isGenerating || isLoadingHistory || !input.trim()}
               className="chat-send-button"
             >
               <Send aria-hidden="true" />

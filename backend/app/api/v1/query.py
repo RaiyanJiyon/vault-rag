@@ -4,17 +4,20 @@ import time
 import uuid
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Annotated, Any
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.dependencies import CurrentUser
 from app.core.permissions import get_allowed_departments
 from app.core.rate_limit import query_rate_limiter
+from app.models.conversation import Conversation, ConversationMessage
 from app.schemas.query import QueryRequest, QueryResponse, SourceCitationResponse
 from app.services.audit import AuditAction, AuditEventData, record_audit_event
 from app.services.guardrails import (
@@ -71,6 +74,17 @@ class _StreamAuditPayload:
     source_refs: list[dict[str, Any]] = field(default_factory=list)
 
 
+@dataclass(slots=True)
+class _ConversationMessagePayload:
+    role: str
+    content: str
+    sources: list[dict[str, Any]] = field(default_factory=list)
+    confidence_score: int | None = None
+    is_refusal: bool = False
+    refusal_reason: str | None = None
+    latency_ms: int | None = None
+
+
 async def _record_stream_response(
     db: AsyncSession,
     request: Request,
@@ -99,6 +113,63 @@ async def _record_stream_response(
     await db.commit()
 
 
+async def _record_conversation_message(
+    db: AsyncSession,
+    conversation: Conversation | None,
+    message: _ConversationMessagePayload,
+) -> None:
+    if conversation is None:
+        return
+    db.add(
+        ConversationMessage(
+            conversation_id=conversation.id,
+            role=message.role,
+            content=message.content,
+            sources=message.sources,
+            confidence_score=message.confidence_score,
+            is_refusal=message.is_refusal,
+            refusal_reason=message.refusal_reason,
+            latency_ms=message.latency_ms,
+        )
+    )
+    conversation.updated_at = datetime.now(UTC)
+    await db.commit()
+
+
+async def _prepare_conversation(
+    payload: QueryRequest,
+    current_user: CurrentUser,
+    db: AsyncSession,
+    allowed_departments: list[str] | None,
+    is_sensitive: bool,
+) -> Conversation | None:
+    if payload.conversation_id is None:
+        return None
+    if current_user.role not in {"user", "hr_manager"}:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found")
+
+    result = await db.execute(
+        select(Conversation).where(
+            Conversation.id == payload.conversation_id,
+            Conversation.owner_id == current_user.id,
+        )
+    )
+    conversation = result.scalar_one_or_none()
+    if conversation is None or not set(conversation.allowed_departments).issubset(allowed_departments or []):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found")
+
+    safe_query = "Sensitive question (redacted)" if is_sensitive else payload.query
+    if conversation.title == "New chat":
+        title = " ".join(safe_query.split())[:117]
+        conversation.title = f"{title}..." if len(safe_query) > 120 else title
+    await _record_conversation_message(
+        db,
+        conversation,
+        _ConversationMessagePayload(role="user", content=safe_query),
+    )
+    return conversation
+
+
 @router.post(
     "",
     response_model=QueryResponse,
@@ -118,6 +189,7 @@ async def submit_query(
     # 1. Audit event: QUERY_SUBMITTED (redact raw query text when sensitive guard matches)
     pre_guard = sensitive_query_guard.evaluate(payload.query)
     logged_query = "[REDACTED_SENSITIVE_QUERY]" if pre_guard.is_sensitive else payload.query
+    conversation = await _prepare_conversation(payload, current_user, db, allowed_departments, pre_guard.is_sensitive)
     await record_audit_event(
         db=db,
         event_data=AuditEventData(
@@ -175,6 +247,30 @@ async def submit_query(
     )
     await db.commit()
 
+    if conversation is not None:
+        await _record_conversation_message(
+            db,
+            conversation,
+            _ConversationMessagePayload(
+                role="assistant",
+                content=result.answer,
+                sources=[
+                    {
+                        "document_id": s.document_id,
+                        "document_filename": s.document_filename,
+                        "chunk_index": s.chunk_index,
+                        "page_number": s.page_number,
+                        "section": s.section,
+                        "relevance_score": s.relevance_score,
+                    }
+                    for s in result.sources
+                ],
+                confidence_score=result.confidence_score,
+                is_refusal=result.is_refusal,
+                refusal_reason=result.refusal_reason,
+            ),
+        )
+
     return QueryResponse(
         query_id=result.query_id,
         answer=result.answer,
@@ -216,6 +312,8 @@ async def submit_query_stream(
     pre_guard = sensitive_query_guard.evaluate(payload.query)
     logged_query = "[REDACTED_SENSITIVE_QUERY]" if pre_guard.is_sensitive else payload.query
 
+    conversation = await _prepare_conversation(payload, current_user, db, allowed_departments, pre_guard.is_sensitive)
+
     # Record QUERY_SUBMITTED
     await record_audit_event(
         db=db,
@@ -255,6 +353,17 @@ async def submit_query_stream(
                     confidence_score=None,
                     is_refusal=True,
                     refusal_reason=pre_guard.refusal_reason,
+                ),
+            )
+            await _record_conversation_message(
+                db,
+                conversation,
+                _ConversationMessagePayload(
+                    role="assistant",
+                    content=refusal_msg,
+                    is_refusal=True,
+                    refusal_reason=pre_guard.refusal_reason,
+                    latency_ms=round((time.perf_counter() - start_time) * 1000),
                 ),
             )
             yield f"event: refusal\ndata: {refusal_data}\n\n"
@@ -312,6 +421,16 @@ async def submit_query_stream(
                         is_refusal=False,
                     ),
                 )
+                await _record_conversation_message(
+                    db,
+                    conversation,
+                    _ConversationMessagePayload(
+                        role="assistant",
+                        content=INSUFFICIENT_CONTEXT_ANSWER,
+                        confidence_score=0,
+                        latency_ms=total_latency_ms,
+                    ),
+                )
                 yield f"event: done\ndata: {json.dumps({'finish_reason': 'stop', 'latency_ms': total_latency_ms})}\n\n"
                 return
 
@@ -347,6 +466,19 @@ async def submit_query_stream(
                     is_refusal=leaked,
                     refusal_reason=REFUSAL_REASON_SENSITIVE if leaked else None,
                     source_refs=source_refs,
+                ),
+            )
+            await _record_conversation_message(
+                db,
+                conversation,
+                _ConversationMessagePayload(
+                    role="assistant",
+                    content=DEFAULT_REFUSAL_MESSAGE if leaked else full_answer,
+                    sources=[] if leaked else sources_payload,
+                    confidence_score=None if leaked else confidence,
+                    is_refusal=leaked,
+                    refusal_reason=REFUSAL_REASON_SENSITIVE if leaked else None,
+                    latency_ms=total_latency_ms,
                 ),
             )
             yield f"event: done\ndata: {json.dumps({'finish_reason': 'refusal' if leaked else 'stop', 'latency_ms': total_latency_ms})}\n\n"

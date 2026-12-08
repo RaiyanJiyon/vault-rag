@@ -6,13 +6,15 @@ import { useAuth } from '../context/AuthContext';
 interface ProtectedRouteProps {
   children: ReactNode;
   requireAdmin?: boolean;
+  allowedRoles?: string[];
 }
 
 export function ProtectedRoute({
   children,
   requireAdmin = false,
+  allowedRoles,
 }: ProtectedRouteProps) {
-  const { isAuthenticated, isAdmin, isLoading } = useAuth();
+  const { isAuthenticated, isAdmin, isLoading, user } = useAuth();
   const location = useLocation();
 
   if (isLoading) {
@@ -35,6 +37,10 @@ export function ProtectedRoute({
   }
 
   if (requireAdmin && !isAdmin) {
+    return <Navigate to="/" replace />;
+  }
+
+  if (allowedRoles && (!user || !allowedRoles.includes(user.role))) {
     return <Navigate to="/" replace />;
   }
 

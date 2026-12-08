@@ -1,3 +1,4 @@
+import uuid
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
@@ -15,6 +16,7 @@ class QueryOptions(BaseModel):
 class QueryRequest(BaseModel):
     query: str = Field(..., min_length=1, max_length=2000)
     options: QueryOptions = Field(default_factory=QueryOptions)
+    conversation_id: uuid.UUID | None = None
 
     @field_validator("query")
     @classmethod

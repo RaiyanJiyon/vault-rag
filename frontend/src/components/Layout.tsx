@@ -1,10 +1,11 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Link, Outlet, useLocation } from 'react-router';
 import type { LucideIcon } from 'lucide-react';
 import {
   FileText,
   Users,
   MessageSquare,
+  MessageSquarePlus,
   ShieldCheck,
   LogOut,
   Bell,
@@ -13,6 +14,8 @@ import {
   ChevronDown,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { fetchConversations } from '../services/conversations';
+import type { ConversationSummary } from '../types/conversation';
 import { Avatar, AvatarFallback, AvatarImage } from './ui/avatar';
 import { Button } from './ui/button';
 import {
@@ -89,10 +92,126 @@ function WorkspaceNavigation({
   );
 }
 
+function UserWorkspaceNavigation({ pathname }: { pathname: string }) {
+  const { setOpenMobile } = useSidebar();
+  const [conversations, setConversations] = useState<ConversationSummary[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+
+  const loadConversations = useCallback(
+    async (nextPage = 1, append = false) => {
+      try {
+        const result = await fetchConversations(nextPage, 50);
+        setConversations((current) =>
+          append ? [...current, ...result.items] : result.items
+        );
+        setTotal(result.total);
+        setPage(result.page);
+      } catch {
+        // The chat workspace remains usable when history cannot be loaded.
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    queueMicrotask(() => void loadConversations());
+    const refresh = () => void loadConversations();
+    window.addEventListener('vaultrag:conversations-changed', refresh);
+    return () =>
+      window.removeEventListener('vaultrag:conversations-changed', refresh);
+  }, [loadConversations]);
+
+  const featureItems = [
+    { name: 'New chat', href: '/chat/new', icon: MessageSquarePlus },
+    { name: 'Documents', href: '/documents', icon: FileText },
+  ];
+
+  return (
+    <>
+      <SidebarGroup>
+        <SidebarGroupLabel>Workspace</SidebarGroupLabel>
+        <SidebarGroupContent>
+          <SidebarMenu>
+            {featureItems.map((item) => {
+              const Icon = item.icon;
+              const active = pathname === item.href;
+              return (
+                <SidebarMenuItem key={item.href}>
+                  <SidebarMenuButton
+                    render={
+                      <Link
+                        to={item.href}
+                        aria-current={active ? 'page' : undefined}
+                        onClick={() => setOpenMobile(false)}
+                      />
+                    }
+                    isActive={active}
+                    tooltip={item.name}
+                  >
+                    <Icon aria-hidden="true" />
+                    <span>{item.name}</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              );
+            })}
+          </SidebarMenu>
+        </SidebarGroupContent>
+      </SidebarGroup>
+
+      <SidebarGroup>
+        <SidebarGroupLabel>Chats</SidebarGroupLabel>
+        <SidebarGroupContent>
+          <SidebarMenu>
+            {conversations.map((conversation) => (
+              <SidebarMenuItem key={conversation.id}>
+                <SidebarMenuButton
+                  render={
+                    <Link
+                      to={`/chat/${conversation.id}`}
+                      aria-current={
+                        pathname === `/chat/${conversation.id}`
+                          ? 'page'
+                          : undefined
+                      }
+                      onClick={() => setOpenMobile(false)}
+                    />
+                  }
+                  isActive={pathname === `/chat/${conversation.id}`}
+                  tooltip={conversation.title}
+                >
+                  <MessageSquare aria-hidden="true" />
+                  <span className="truncate">{conversation.title}</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            ))}
+            {conversations.length === 0 && (
+              <li className="px-3 py-2 text-sm text-muted-foreground group-data-[collapsible=icon]:hidden">
+                No chats yet
+              </li>
+            )}
+            {conversations.length < total && (
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  onClick={() => void loadConversations(page + 1, true)}
+                  tooltip="Load more chats"
+                >
+                  <span>Load more</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            )}
+          </SidebarMenu>
+        </SidebarGroupContent>
+      </SidebarGroup>
+    </>
+  );
+}
+
 export function Layout({ children }: { children?: ReactNode }) {
   const { user, isAdmin, logout } = useAuth();
   const location = useLocation();
-  const isChat = location.pathname === '/';
+  const isChat =
+    location.pathname === '/' || location.pathname.startsWith('/chat/');
   const canUseChat = user?.role === 'user' || user?.role === 'hr_manager';
   const [isDark, setIsDark] = useState(
     () =>
@@ -106,9 +225,6 @@ export function Layout({ children }: { children?: ReactNode }) {
   }, [isDark]);
 
   const navigation: NavigationItem[] = [
-    ...(canUseChat
-      ? [{ name: 'AI Chat', href: '/', icon: MessageSquare }]
-      : []),
     { name: 'Documents', href: '/documents', icon: FileText },
     ...(isAdmin
       ? [
@@ -117,7 +233,11 @@ export function Layout({ children }: { children?: ReactNode }) {
         ]
       : []),
   ];
-  const homePath = canUseChat ? '/' : isAdmin ? '/admin/users' : '/documents';
+  const homePath = canUseChat
+    ? '/chat/new'
+    : isAdmin
+      ? '/admin/users'
+      : '/documents';
   const currentPage =
     navigation.find((item) => item.href === location.pathname)?.name ?? 'Home';
   const avatarSrc =
@@ -150,10 +270,14 @@ export function Layout({ children }: { children?: ReactNode }) {
           </SidebarHeader>
 
           <SidebarContent>
-            <WorkspaceNavigation
-              items={navigation}
-              pathname={location.pathname}
-            />
+            {canUseChat ? (
+              <UserWorkspaceNavigation pathname={location.pathname} />
+            ) : (
+              <WorkspaceNavigation
+                items={navigation}
+                pathname={location.pathname}
+              />
+            )}
           </SidebarContent>
 
           <SidebarFooter className="p-3">

@@ -14,7 +14,7 @@ function HomeRoute() {
   const { user } = useAuth();
   const canUseChat = user?.role === 'user' || user?.role === 'hr_manager';
 
-  if (canUseChat) return <Chat />;
+  if (canUseChat) return <Navigate to="/chat/new" replace />;
 
   return (
     <Navigate
@@ -41,6 +41,14 @@ export default function App() {
               }
             >
               <Route path="/" element={<HomeRoute />} />
+              <Route
+                path="/chat/:conversationId"
+                element={
+                  <ProtectedRoute allowedRoles={['user', 'hr_manager']}>
+                    <Chat />
+                  </ProtectedRoute>
+                }
+              />
               <Route
                 path="/documents"
                 element={
