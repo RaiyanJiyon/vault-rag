@@ -333,6 +333,31 @@ function UserWorkspaceNavigation({ pathname }: { pathname: string }) {
           </SidebarMenuButton>
 
           <div className="chat-history-actions">
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={`${conversation.is_pinned ? 'Unpin' : 'Pin'} ${conversation.title}`}
+                    aria-pressed={conversation.is_pinned}
+                    title={conversation.is_pinned ? 'Unpin' : 'Pin'}
+                    disabled={isMutating}
+                    onClick={() => void handlePin(conversation)}
+                    className="chat-history-action-button"
+                  >
+                    <Pin
+                      aria-hidden="true"
+                      className={conversation.is_pinned ? 'fill-current' : ''}
+                    />
+                  </Button>
+                }
+              />
+              <TooltipContent>
+                {conversation.is_pinned ? 'Unpin' : 'Pin'}
+              </TooltipContent>
+            </Tooltip>
             <DropdownMenu>
               <Tooltip>
                 <TooltipTrigger
