@@ -5,7 +5,6 @@ import {
   Bot,
   Sparkles,
   AlertTriangle,
-  RotateCcw,
   Zap,
   ShieldCheck,
 } from 'lucide-react';
@@ -24,13 +23,6 @@ import {
   InputGroupButton,
   InputGroupTextarea,
 } from '../components/ui/input-group';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '../components/ui/select';
 import './Chat.css';
 
 const STARTER_PROMPTS = [
@@ -55,7 +47,7 @@ export function Chat() {
   const [historyError, setHistoryError] = useState('');
   const [input, setInput] = useState('');
   const [isGenerating, setIsGenerating] = useState(false);
-  const [topK, setTopK] = useState(3);
+  const topK = 3;
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -274,15 +266,6 @@ export function Chat() {
     }
   };
 
-  const handleClear = () => {
-    if (isGenerating && abortControllerRef.current) {
-      abortControllerRef.current.abort();
-    }
-    navigate('/chat/new');
-    setMessages([]);
-    setIsGenerating(false);
-  };
-
   return (
     <section className="chat-page" aria-label="VaultRAG knowledge chat">
       <div
@@ -404,41 +387,6 @@ export function Chat() {
             ))}
           </div>
         )}
-        <div className="chat-composer-toolbar">
-          <div className="context-select-wrap">
-            <span>Sources</span>
-            <Select
-              value={String(topK)}
-              onValueChange={(value) => {
-                if (value) setTopK(Number(value));
-              }}
-            >
-              <SelectTrigger
-                size="sm"
-                className="w-14"
-                aria-label="Context chunks count"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="2">2</SelectItem>
-                <SelectItem value="3">3</SelectItem>
-                <SelectItem value="5">5</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={handleClear}
-            title="Clear chat"
-            className="chat-reset"
-          >
-            <RotateCcw aria-hidden="true" />
-            <span>New chat</span>
-          </Button>
-        </div>
         <InputGroup className="chat-composer">
           <InputGroupTextarea
             rows={1}
