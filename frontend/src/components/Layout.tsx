@@ -589,6 +589,8 @@ export function Layout({ children }: { children?: ReactNode }) {
     return () => systemPreference.removeEventListener('change', applyTheme);
   }, [theme]);
 
+  useEffect(() => () => document.documentElement.classList.remove('dark'), []);
+
   const navigation: NavigationItem[] = [
     { name: 'Documents', href: '/documents', icon: FileText },
     ...(isAdmin

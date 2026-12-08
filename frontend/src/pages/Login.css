@@ -106,6 +106,7 @@
   border-radius: 11px;
   outline: none;
   background: #fff;
+  color-scheme: light;
   padding: 0 48px 0 44px;
   color: #152021;
   font: inherit;
@@ -121,8 +122,8 @@
 .login-input-wrap input:-webkit-autofill:hover,
 .login-input-wrap input:-webkit-autofill:focus {
   -webkit-text-fill-color: var(--brand-ink);
-  -webkit-box-shadow: 0 0 0 1000px var(--card) inset;
-  box-shadow: 0 0 0 1000px var(--card) inset;
+  -webkit-box-shadow: 0 0 0 1000px #fff inset;
+  box-shadow: 0 0 0 1000px #fff inset;
   caret-color: var(--brand-ink);
 }
 .login-input-wrap input:focus {
@@ -131,10 +132,10 @@
 }
 .login-input-wrap input:-webkit-autofill:focus {
   -webkit-box-shadow:
-    0 0 0 1000px var(--card) inset,
+    0 0 0 1000px #fff inset,
     0 0 0 3px color-mix(in srgb, var(--ring) 12%, transparent);
   box-shadow:
-    0 0 0 1000px var(--card) inset,
+    0 0 0 1000px #fff inset,
     0 0 0 3px color-mix(in srgb, var(--ring) 12%, transparent);
 }
 .login-password-toggle {
