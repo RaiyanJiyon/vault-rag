@@ -16,12 +16,7 @@ function HomeRoute() {
 
   if (canUseChat) return <Navigate to="/chat/new" replace />;
 
-  return (
-    <Navigate
-      to={user?.role === 'admin' ? '/admin/users' : '/documents'}
-      replace
-    />
-  );
+  return <Navigate to="/documents" replace />;
 }
 
 export default function App() {

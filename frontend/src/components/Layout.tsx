@@ -522,11 +522,7 @@ export function Layout({ children }: { children?: ReactNode }) {
         ]
       : []),
   ];
-  const homePath = canUseChat
-    ? '/chat/new'
-    : isAdmin
-      ? '/admin/users'
-      : '/documents';
+  const homePath = canUseChat ? '/chat/new' : '/documents';
   const currentPage =
     navigation.find((item) => item.href === location.pathname)?.name ?? 'Home';
   const avatarSrc =
