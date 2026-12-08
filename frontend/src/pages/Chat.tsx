@@ -1,13 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router';
-import {
-  Send,
-  Bot,
-  Sparkles,
-  AlertTriangle,
-  Zap,
-  ShieldCheck,
-} from 'lucide-react';
+import { Send, Bot, AlertTriangle, Zap } from 'lucide-react';
 import type { ChatMessage, SourceCitation } from '../types/chat';
 import { streamQuery } from '../services/chat';
 import {
@@ -16,7 +9,6 @@ import {
 } from '../services/conversations';
 import { CitationsPanel } from '../components/CitationsPanel';
 import { Badge } from '../components/ui/badge';
-import { Button } from '../components/ui/button';
 import {
   InputGroup,
   InputGroupAddon,
@@ -24,12 +16,6 @@ import {
   InputGroupTextarea,
 } from '../components/ui/input-group';
 import './Chat.css';
-
-const STARTER_PROMPTS = [
-  'How many days of annual leave do employees receive?',
-  'What is the remote work policy?',
-  'What are the core working hours for engineering?',
-];
 
 const createId = (): string =>
   typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
@@ -48,6 +34,8 @@ export function Chat() {
   const [input, setInput] = useState('');
   const [isGenerating, setIsGenerating] = useState(false);
   const topK = 3;
+  const isFreshChat =
+    messages.length === 0 && !isLoadingHistory && !historyError;
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -266,13 +254,43 @@ export function Chat() {
     }
   };
 
+  const renderComposer = (centered = false) => (
+    <InputGroup
+      className={`chat-composer ${centered ? 'chat-composer-centered' : ''}`}
+    >
+      <InputGroupTextarea
+        rows={1}
+        value={input}
+        onChange={(e) => setInput(e.target.value)}
+        onKeyDown={handleKeyDown}
+        aria-label="Ask VaultRAG a question"
+        placeholder="Ask about your team’s documents..."
+      />
+      <InputGroupAddon align="inline-end" className="pr-2">
+        <InputGroupButton
+          type="button"
+          size="icon-sm"
+          aria-label="Send message"
+          onClick={() => void handleSend()}
+          disabled={isGenerating || isLoadingHistory || !input.trim()}
+          className="chat-send-button"
+        >
+          <Send aria-hidden="true" />
+        </InputGroupButton>
+      </InputGroupAddon>
+    </InputGroup>
+  );
+
   return (
-    <section className="chat-page" aria-label="VaultRAG knowledge chat">
+    <section
+      className={`chat-page ${isFreshChat ? 'chat-page-empty' : ''}`}
+      aria-label="VaultRAG knowledge chat"
+    >
       <div
         role="log"
         aria-live="polite"
         aria-label="Conversation messages"
-        className={`chat-conversation ${messages.length === 0 ? 'chat-conversation-empty' : ''}`}
+        className={`chat-conversation ${isFreshChat ? 'chat-conversation-empty' : ''}`}
       >
         {isLoadingHistory ? (
           <div className="chat-welcome" role="status">
@@ -282,23 +300,14 @@ export function Chat() {
           <div className="chat-welcome" role="alert">
             {historyError}
           </div>
-        ) : messages.length === 0 ? (
-          <div className="chat-welcome">
-            <span className="chat-welcome-icon">
-              <Sparkles aria-hidden="true" />
-            </span>
-            <p className="chat-welcome-eyebrow">VAULTRAG KNOWLEDGE ASSISTANT</p>
-            <h1>What would you like to know?</h1>
-            <p className="chat-welcome-description">
-              Ask a question about your team’s documents. Answers are grounded
-              in your accessible sources and include citations.
-            </p>
-            <div className="chat-trust-note">
-              <ShieldCheck aria-hidden="true" /> Sensitive information stays
-              protected
+        ) : isFreshChat ? (
+          <>
+            <div className="chat-welcome">
+              <h1>What would you like to know about your team’s documents?</h1>
             </div>
-          </div>
-        ) : (
+            {renderComposer(true)}
+          </>
+        ) : messages.length === 0 ? null : (
           <div className="chat-message-list">
             {messages.map((msg) => (
               <article
@@ -370,50 +379,9 @@ export function Chat() {
         )}
       </div>
 
-      <footer className="chat-composer-area">
-        {messages.length === 0 && (
-          <div className="chat-suggestions" aria-label="Suggested questions">
-            {STARTER_PROMPTS.map((prompt) => (
-              <Button
-                type="button"
-                key={prompt}
-                variant="outline"
-                size="sm"
-                disabled={isLoadingHistory}
-                onClick={() => void handleSend(prompt)}
-              >
-                {prompt}
-              </Button>
-            ))}
-          </div>
-        )}
-        <InputGroup className="chat-composer">
-          <InputGroupTextarea
-            rows={1}
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={handleKeyDown}
-            aria-label="Ask VaultRAG a question"
-            placeholder="Ask about your documents..."
-          />
-          <InputGroupAddon align="inline-end" className="pr-2">
-            <InputGroupButton
-              type="button"
-              size="icon-sm"
-              aria-label="Send message"
-              onClick={() => void handleSend()}
-              disabled={isGenerating || isLoadingHistory || !input.trim()}
-              className="chat-send-button"
-            >
-              <Send aria-hidden="true" />
-            </InputGroupButton>
-          </InputGroupAddon>
-        </InputGroup>
-        <p className="chat-composer-note">
-          VaultRAG answers from your accessible documents and shows the sources
-          it used.
-        </p>
-      </footer>
+      {!isFreshChat && (
+        <footer className="chat-composer-area">{renderComposer()}</footer>
+      )}
     </section>
   );
 }
