@@ -4,7 +4,7 @@
   height: 100%;
   min-height: 0;
   flex-direction: column;
-  background: #fff;
+  background: var(--background);
   color: var(--foreground);
   font-family:
     Inter,
@@ -20,7 +20,7 @@
   position: relative;
   flex: 1;
   overflow-y: auto;
-  background: #fff;
+  background: var(--background);
 }
 .chat-conversation-empty {
   display: flex;
@@ -36,7 +36,7 @@
 }
 .chat-welcome h1 {
   margin: 0;
-  color: #24322e;
+  color: var(--foreground);
   font-size: clamp(25px, 3vw, 32px);
   font-weight: 430;
   letter-spacing: -0.035em;
@@ -175,7 +175,7 @@
 .chat-composer-area {
   z-index: 1;
   flex: 0 0 auto;
-  background: #fff;
+  background: var(--background);
   padding: 14px 24px 12px;
 }
 .chat-composer {
@@ -185,18 +185,18 @@
   min-height: 66px;
   align-items: center;
   margin: 0 auto;
-  border: 1px solid #cbd5d1;
+  border: 1px solid var(--input);
   border-radius: 999px;
-  background: #fff;
+  background: var(--card);
   box-shadow: 0 5px 20px rgb(17 24 39 / 5%);
   transition:
     border-color 150ms,
     box-shadow 150ms;
 }
 .chat-composer:focus-within {
-  border-color: #5b9288;
+  border-color: var(--ring);
   box-shadow:
-    0 0 0 3px rgb(13 71 66 / 12%),
+    0 0 0 3px color-mix(in srgb, var(--ring) 16%, transparent),
     0 5px 20px rgb(17 24 39 / 5%);
 }
 .chat-composer textarea {
@@ -209,13 +209,13 @@
   outline: none;
   background: transparent;
   padding: 20px 64px 18px 24px;
-  color: #1f2937;
+  color: var(--foreground);
   font: inherit;
   font-size: 14px;
   line-height: 1.6;
 }
 .chat-composer textarea::placeholder {
-  color: #68756f;
+  color: var(--muted-foreground);
   opacity: 1;
 }
 .chat-send-button {
@@ -241,10 +241,18 @@
   background: var(--brand-teal-hover);
 }
 .chat-send-button:disabled {
-  background: #d6e0dd;
-  color: #5f7d76;
+  background: var(--muted);
+  color: var(--muted-foreground);
   cursor: default;
   opacity: 1;
+}
+
+.dark .chat-message-body.refusal-bubble {
+  color: #f0d7ad;
+}
+
+.dark .chat-refusal-label {
+  color: #f3c56f;
 }
 .chat-send-button:focus-visible {
   outline: 3px solid rgb(66 146 127 / 30%);

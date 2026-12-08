@@ -540,6 +540,38 @@
 .workspace-shell-secondary .workspace-main textarea {
   color-scheme: light;
 }
+.dark .workspace-shell-secondary .workspace-main input,
+.dark .workspace-shell-secondary .workspace-main select,
+.dark .workspace-shell-secondary .workspace-main textarea {
+  color-scheme: dark;
+}
+.dark .workspace-shell-secondary .workspace-main [class~='text-emerald-700'] {
+  color: #6ee7b7;
+}
+.dark .workspace-shell-secondary .workspace-main [class~='text-blue-700'] {
+  color: #93c5fd;
+}
+.dark .workspace-shell-secondary .workspace-main [class~='text-yellow-700'],
+.dark .workspace-shell-secondary .workspace-main [class~='text-amber-700'] {
+  color: #fcd34d;
+}
+.dark .workspace-shell-secondary .workspace-main [class~='text-blue-400'] {
+  color: #93c5fd;
+}
+.dark .workspace-shell-secondary .workspace-main [class~='text-purple-400'] {
+  color: #c4b5fd;
+}
+.dark .workspace-shell-secondary .workspace-main [class~='text-amber-400'],
+.dark .workspace-shell-secondary .workspace-main [class~='text-yellow-400'] {
+  color: #fcd34d;
+}
+.dark .workspace-shell-secondary .workspace-main [class~='text-rose-400'],
+.dark .workspace-shell-secondary .workspace-main [class~='text-red-400'] {
+  color: #fda4af;
+}
+.dark [class~='text-amber-700'] {
+  color: #fcd34d;
+}
 .workspace-shell.sidebar-collapsed .workspace-sidebar {
   width: 72px;
   flex-basis: 72px;
