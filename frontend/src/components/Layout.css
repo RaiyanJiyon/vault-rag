@@ -597,7 +597,7 @@
   display: none;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 1023px) {
   .workspace-sidebar {
     position: fixed;
     inset: 0 auto 0 0;

@@ -615,6 +615,11 @@ export function Layout({ children }: { children?: ReactNode }) {
         <SidebarInset className="workspace-main">
           <header className="workspace-topbar">
             <div className="workspace-topbar-start">
+              <SidebarTrigger
+                className="sidebar-control mobile-sidebar-control"
+                aria-label="Open navigation sidebar"
+                title="Open navigation sidebar"
+              />
               <Link to={homePath} className="workspace-topbar-home">
                 Home
               </Link>
