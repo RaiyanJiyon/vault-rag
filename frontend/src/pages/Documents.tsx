@@ -14,6 +14,7 @@ import type { DocumentItem } from '../types/document';
 import { fetchDocuments, deleteDocument } from '../services/documents';
 import { UploadModal } from '../components/UploadModal';
 import { DeleteModal } from '../components/DeleteModal';
+import { RefreshButton } from '../components/RefreshButton';
 import { Alert, AlertDescription } from '../components/ui/alert';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
@@ -262,27 +263,10 @@ export function Documents() {
         </div>
 
         <div className="flex items-center gap-3">
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="icon"
-                  onClick={() => void loadDocuments(page, true)}
-                  disabled={isRefreshing}
-                  title="Refresh list"
-                  aria-label="Refresh document list"
-                  className="rounded-lg border border-slate-800 bg-slate-900 p-2 text-slate-400 hover:bg-slate-800 hover:text-white disabled:opacity-50"
-                />
-              }
-            >
-              <RefreshCw
-                className={`h-4 w-4 ${isRefreshing ? 'animate-spin' : ''}`}
-              />
-            </TooltipTrigger>
-            <TooltipContent>Refresh documents</TooltipContent>
-          </Tooltip>
+          <RefreshButton
+            onClick={() => void loadDocuments(page, true)}
+            isLoading={isRefreshing}
+          />
 
           {isAdmin && (
             <Button

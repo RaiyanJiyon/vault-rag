@@ -22,6 +22,7 @@ import type {
   AnalyticsResponse,
 } from '../types/admin';
 import { Alert, AlertDescription } from '../components/ui/alert';
+import { RefreshButton } from '../components/RefreshButton';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { Card, CardContent } from '../components/ui/card';
@@ -164,17 +165,7 @@ export function AuditTrail() {
             Compliance &amp; Audit Trail
           </h1>
         </div>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => void loadData()}
-          disabled={isLoading}
-          className="flex items-center gap-2 self-start rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 text-sm font-medium text-slate-300 transition hover:bg-slate-800 sm:self-auto"
-        >
-          <RefreshCw className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`} />
-          Refresh
-        </Button>
+        <RefreshButton onClick={() => void loadData()} isLoading={isLoading} />
       </div>
 
       {error && (

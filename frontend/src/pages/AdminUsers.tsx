@@ -11,6 +11,7 @@ import {
 import { fetchUsers, createUser, updateUser } from '../services/admin';
 import type { AdminUserRecord, UserRole } from '../types/admin';
 import { useAuth } from '../context/AuthContext';
+import { RefreshButton } from '../components/RefreshButton';
 import { Alert, AlertDescription } from '../components/ui/alert';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
@@ -198,18 +199,10 @@ export function AdminUsers() {
           </h1>
         </div>
         <div className="flex items-center gap-3">
-          <Button
-            type="button"
-            variant="outline"
+          <RefreshButton
             onClick={() => void loadUsers()}
-            disabled={isLoading}
-            className="flex items-center gap-2 rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 text-sm font-medium text-slate-300 transition hover:bg-slate-800"
-          >
-            <RefreshCw
-              className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`}
-            />
-            Refresh
-          </Button>
+            isLoading={isLoading}
+          />
           <Button
             type="button"
             variant="default"
