@@ -123,6 +123,49 @@ function WorkspaceNavigation({
   );
 }
 
+function WorkspaceSidebarHeader({ homePath }: { homePath: string }) {
+  const { state } = useSidebar();
+
+  return (
+    <div className="workspace-sidebar-header">
+      <Link
+        to={homePath}
+        className="workspace-brand workspace-sidebar-expanded-brand"
+        aria-label="VaultRAG home"
+      >
+        <span className="workspace-brand-icon">
+          <img src="/logo.png" alt="" />
+        </span>
+        <span className="workspace-brand-name">VaultRAG</span>
+      </Link>
+
+      <SidebarTrigger
+        className="sidebar-control workspace-sidebar-expanded-toggle"
+        aria-label={
+          state === 'expanded' ? 'Collapse sidebar' : 'Expand sidebar'
+        }
+        title={state === 'expanded' ? 'Collapse sidebar' : 'Expand sidebar'}
+      />
+
+      <div className="workspace-collapsed-brand">
+        <Link
+          to={homePath}
+          className="workspace-collapsed-logo"
+          aria-label="VaultRAG home"
+          title="VaultRAG"
+        >
+          <img src="/logo.png" alt="" />
+        </Link>
+        <SidebarTrigger
+          className="sidebar-control workspace-collapsed-expand"
+          aria-label="Expand sidebar"
+          title="Expand sidebar"
+        />
+      </div>
+    </div>
+  );
+}
+
 function UserWorkspaceNavigation({ pathname }: { pathname: string }) {
   const { setOpenMobile } = useSidebar();
   const navigate = useNavigate();
@@ -539,18 +582,7 @@ export function Layout({ children }: { children?: ReactNode }) {
       <SidebarProvider className="h-full min-h-0">
         <Sidebar collapsible="icon" variant="sidebar">
           <SidebarHeader className="p-3">
-            <div className="workspace-brand-row group-data-[collapsible=icon]:justify-center">
-              <Link
-                to="/"
-                className="workspace-brand group-data-[collapsible=icon]:hidden"
-                aria-label="VaultRAG home"
-              >
-                <span className="workspace-brand-icon">
-                  <img src="/logo.png" alt="" />
-                </span>
-                <span className="workspace-brand-name">VaultRAG</span>
-              </Link>
-            </div>
+            <WorkspaceSidebarHeader homePath={homePath} />
           </SidebarHeader>
 
           <SidebarContent>
@@ -583,10 +615,6 @@ export function Layout({ children }: { children?: ReactNode }) {
         <SidebarInset className="workspace-main">
           <header className="workspace-topbar">
             <div className="workspace-topbar-start">
-              <SidebarTrigger
-                className="sidebar-control workspace-topbar-sidebar-control"
-                aria-label="Toggle sidebar"
-              />
               <Link to={homePath} className="workspace-topbar-home">
                 Home
               </Link>
