@@ -15,7 +15,7 @@ import {
   LogOut,
   Moon,
   Sun,
-  ChevronDown,
+  Palette,
   MoreHorizontal,
   Pin,
   Pencil,
@@ -53,7 +53,12 @@ import {
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from './ui/dropdown-menu';
 import {
@@ -163,6 +168,19 @@ function WorkspaceSidebarHeader({ homePath }: { homePath: string }) {
         />
       </div>
     </div>
+  );
+}
+
+function MobileSidebarTrigger() {
+  const { isMobile } = useSidebar();
+  if (!isMobile) return null;
+
+  return (
+    <SidebarTrigger
+      className="sidebar-control workspace-mobile-nav-trigger"
+      aria-label="Open navigation sidebar"
+      title="Open navigation sidebar"
+    />
   );
 }
 
@@ -565,8 +583,6 @@ export function Layout({ children }: { children?: ReactNode }) {
       : []),
   ];
   const homePath = canUseChat ? '/chat/new' : '/documents';
-  const currentPage =
-    navigation.find((item) => item.href === location.pathname)?.name ?? 'Home';
   const avatarSrc =
     user?.role === 'admin'
       ? '/avatar/admin_avatar.png'
@@ -597,99 +613,90 @@ export function Layout({ children }: { children?: ReactNode }) {
           </SidebarContent>
 
           <SidebarFooter className="p-3">
-            <div className="workspace-account group-data-[collapsible=icon]:justify-center">
-              <Avatar className="workspace-avatar">
-                <AvatarImage src={avatarSrc} alt="" />
-                <AvatarFallback>
-                  {(user?.email?.[0] || 'U').toUpperCase()}
-                </AvatarFallback>
-              </Avatar>
-              <span className="workspace-account-copy min-w-0 flex-1 group-data-[collapsible=icon]:hidden">
-                <span className="workspace-account-email">{user?.email}</span>
-                <span className="workspace-account-role">{roleLabel}</span>
-              </span>
-            </div>
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    className="workspace-account-trigger"
+                    aria-label="Account and appearance settings"
+                  />
+                }
+              >
+                <Avatar className="workspace-avatar">
+                  <AvatarImage src={avatarSrc} alt="" />
+                  <AvatarFallback>
+                    {(user?.email?.[0] || 'U').toUpperCase()}
+                  </AvatarFallback>
+                </Avatar>
+                <span className="workspace-account-copy min-w-0 flex-1">
+                  <span className="workspace-account-email">{user?.email}</span>
+                  <span className="workspace-account-role">{roleLabel}</span>
+                </span>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent
+                side="top"
+                align="start"
+                sideOffset={8}
+                className="w-72 min-w-72"
+              >
+                <DropdownMenuGroup>
+                  <DropdownMenuLabel className="font-normal text-foreground">
+                    <span className="flex items-center gap-3 py-1">
+                      <Avatar className="size-9">
+                        <AvatarImage src={avatarSrc} alt="" />
+                        <AvatarFallback>
+                          {(user?.email?.[0] || 'U').toUpperCase()}
+                        </AvatarFallback>
+                      </Avatar>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-medium">
+                          {user?.email}
+                        </span>
+                        <span className="block text-xs capitalize text-muted-foreground">
+                          {roleLabel}
+                        </span>
+                      </span>
+                    </span>
+                  </DropdownMenuLabel>
+                </DropdownMenuGroup>
+                <DropdownMenuSeparator />
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger>
+                    <Palette aria-hidden="true" />
+                    Appearance
+                  </DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent>
+                    <DropdownMenuRadioGroup
+                      value={isDark ? 'dark' : 'light'}
+                      onValueChange={(value) => setIsDark(value === 'dark')}
+                    >
+                      <DropdownMenuRadioItem value="light">
+                        <Sun aria-hidden="true" />
+                        Light
+                      </DropdownMenuRadioItem>
+                      <DropdownMenuRadioItem value="dark">
+                        <Moon aria-hidden="true" />
+                        Dark
+                      </DropdownMenuRadioItem>
+                    </DropdownMenuRadioGroup>
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onClick={() => void logout()}
+                  variant="destructive"
+                >
+                  <LogOut aria-hidden="true" />
+                  Log out
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </SidebarFooter>
         </Sidebar>
 
         <SidebarInset className="workspace-main">
-          <header className="workspace-topbar">
-            <div className="workspace-topbar-start">
-              <SidebarTrigger
-                className="sidebar-control mobile-sidebar-control"
-                aria-label="Open navigation sidebar"
-                title="Open navigation sidebar"
-              />
-              {!isChat && (
-                <span className="workspace-topbar-current">{currentPage}</span>
-              )}
-              {isChat && (
-                <span className="workspace-mode-indicator">
-                  Auto <ChevronDown aria-hidden="true" />
-                </span>
-              )}
-            </div>
-
-            <div className="workspace-topbar-actions">
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Use dark theme"
-                aria-pressed={isDark}
-                onClick={() => setIsDark(true)}
-                className={isDark ? 'workspace-theme-active' : undefined}
-              >
-                <Moon aria-hidden="true" />
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Use light theme"
-                aria-pressed={!isDark}
-                onClick={() => setIsDark(false)}
-                className={!isDark ? 'workspace-theme-active' : undefined}
-              >
-                <Sun aria-hidden="true" />
-              </Button>
-
-              <DropdownMenu>
-                <DropdownMenuTrigger
-                  render={
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      aria-label="Account menu"
-                      className="workspace-topbar-avatar-trigger"
-                    />
-                  }
-                >
-                  <Avatar className="size-8">
-                    <AvatarImage src={avatarSrc} alt="" />
-                    <AvatarFallback>
-                      {(user?.email?.[0] || 'U').toUpperCase()}
-                    </AvatarFallback>
-                  </Avatar>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-56">
-                  <DropdownMenuGroup>
-                    <DropdownMenuLabel className="truncate">
-                      {user?.email}
-                    </DropdownMenuLabel>
-                  </DropdownMenuGroup>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    onClick={() => void logout()}
-                    className="text-destructive focus:text-destructive"
-                  >
-                    <LogOut aria-hidden="true" />
-                    Sign out
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
-          </header>
+          <MobileSidebarTrigger />
           {children ?? <Outlet />}
         </SidebarInset>
       </SidebarProvider>
