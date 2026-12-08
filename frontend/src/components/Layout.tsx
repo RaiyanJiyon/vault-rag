@@ -10,7 +10,7 @@ import type { LucideIcon } from 'lucide-react';
 import {
   FileText,
   Users,
-  MessageSquarePlus,
+  SquarePen,
   ShieldCheck,
   LogOut,
   Moon,
@@ -231,7 +231,7 @@ function UserWorkspaceNavigation({ pathname }: { pathname: string }) {
   }, [loadConversations]);
 
   const featureItems = [
-    { name: 'New chat', href: '/chat/new', icon: MessageSquarePlus },
+    { name: 'New chat', href: '/chat/new', icon: SquarePen },
     { name: 'Documents', href: '/documents', icon: FileText },
   ];
 
