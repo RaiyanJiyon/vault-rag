@@ -185,7 +185,7 @@
   min-height: 66px;
   align-items: center;
   margin: 0 auto;
-  border: 1px solid #e5e7eb;
+  border: 1px solid #cbd5d1;
   border-radius: 999px;
   background: #fff;
   box-shadow: 0 5px 20px rgb(17 24 39 / 5%);
@@ -194,9 +194,9 @@
     box-shadow 150ms;
 }
 .chat-composer:focus-within {
-  border-color: #b6c9c5;
+  border-color: #5b9288;
   box-shadow:
-    0 0 0 3px rgb(13 71 66 / 8%),
+    0 0 0 3px rgb(13 71 66 / 12%),
     0 5px 20px rgb(17 24 39 / 5%);
 }
 .chat-composer textarea {
@@ -211,11 +211,12 @@
   padding: 20px 64px 18px 24px;
   color: #1f2937;
   font: inherit;
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.6;
 }
 .chat-composer textarea::placeholder {
-  color: #9ca3af;
+  color: #68756f;
+  opacity: 1;
 }
 .chat-send-button {
   position: absolute;
@@ -240,8 +241,10 @@
   background: var(--brand-teal-hover);
 }
 .chat-send-button:disabled {
+  background: #d6e0dd;
+  color: #5f7d76;
   cursor: default;
-  opacity: 0.38;
+  opacity: 1;
 }
 .chat-send-button:focus-visible {
   outline: 3px solid rgb(66 146 127 / 30%);
