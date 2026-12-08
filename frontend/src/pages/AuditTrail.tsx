@@ -158,16 +158,11 @@ export function AuditTrail() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col gap-4 border-b border-slate-800/80 pb-5 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-4 border-b border-slate-800/80 pb-5 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <h1 className="flex items-center gap-2.5 text-2xl font-bold tracking-tight text-white">
-            <ShieldCheck className="h-6 w-6 text-emerald-400" /> Compliance
-            &amp; Audit Trail
+          <h1 className="text-2xl font-bold tracking-tight text-white">
+            Compliance &amp; Audit Trail
           </h1>
-          <p className="mt-1 text-sm text-slate-400">
-            Immutable log of all user actions, ingestion events, queries, and
-            zero-PII security enforcement.
-          </p>
         </div>
         <Button
           type="button"

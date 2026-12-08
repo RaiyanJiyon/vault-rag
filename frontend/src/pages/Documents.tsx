@@ -254,14 +254,11 @@ export function Documents() {
   return (
     <div>
       {/* Top Header */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-white">
             Document Repository
           </h1>
-          <p className="mt-1 text-sm text-slate-400">
-            Secure, redacted enterprise documents indexed for RAG retrieval.
-          </p>
         </div>
 
         <div className="flex items-center gap-3">
