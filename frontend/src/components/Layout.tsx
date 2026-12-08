@@ -13,7 +13,6 @@ import {
   MessageSquarePlus,
   ShieldCheck,
   LogOut,
-  Bell,
   Moon,
   Sun,
   ChevronDown,
@@ -607,26 +606,6 @@ export function Layout({ children }: { children?: ReactNode }) {
             </div>
 
             <div className="workspace-topbar-actions">
-              <DropdownMenu>
-                <DropdownMenuTrigger
-                  render={
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label="Notifications"
-                      title="Notifications"
-                    />
-                  }
-                >
-                  <Bell aria-hidden="true" />
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-56">
-                  <DropdownMenuItem disabled>
-                    No new notifications
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-
               <Button
                 type="button"
                 variant="ghost"
