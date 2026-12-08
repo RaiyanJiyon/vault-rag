@@ -160,8 +160,10 @@ async def _prepare_conversation(
 
     safe_query = "Sensitive question (redacted)" if is_sensitive else payload.query
     if conversation.title == "New chat":
-        title = " ".join(safe_query.split())[:117]
-        conversation.title = f"{title}..." if len(safe_query) > 120 else title
+        title = " ".join(safe_query.split())
+        if len(title) > 120:
+            title = title[:117].rsplit(" ", 1)[0] or title[:117]
+        conversation.title = title
     await _record_conversation_message(
         db,
         conversation,

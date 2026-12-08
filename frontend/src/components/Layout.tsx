@@ -259,6 +259,7 @@ function UserWorkspaceNavigation({ pathname }: { pathname: string }) {
               <Link
                 to={`/chat/${conversation.id}`}
                 aria-current={isActive ? 'page' : undefined}
+                title={conversation.title}
                 onClick={() => setOpenMobile(false)}
               />
             }
@@ -269,33 +270,6 @@ function UserWorkspaceNavigation({ pathname }: { pathname: string }) {
           </SidebarMenuButton>
 
           <div className="chat-history-actions">
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={
-                      conversation.is_pinned ? 'Unpin chat' : 'Pin chat'
-                    }
-                    title={conversation.is_pinned ? 'Unpin' : 'Pin'}
-                    disabled={isMutating}
-                    onClick={() => void handlePin(conversation)}
-                    className="chat-history-action-button"
-                  />
-                }
-              >
-                <Pin
-                  aria-hidden="true"
-                  className={conversation.is_pinned ? 'fill-current' : ''}
-                />
-              </TooltipTrigger>
-              <TooltipContent>
-                {conversation.is_pinned ? 'Unpin' : 'Pin'}
-              </TooltipContent>
-            </Tooltip>
-
             <DropdownMenu>
               <Tooltip>
                 <TooltipTrigger
