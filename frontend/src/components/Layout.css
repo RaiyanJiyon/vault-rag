@@ -396,24 +396,11 @@
 .workspace-topbar-sidebar-control {
   margin-right: 2px;
 }
-.workspace-topbar-home,
 .workspace-topbar-current,
-.workspace-topbar-divider,
 .workspace-mode-indicator {
   font-size: 12px;
 }
-.workspace-topbar-home {
-  border-radius: 6px;
-  background: var(--muted);
-  padding: 5px 9px;
-  color: var(--foreground);
-  text-decoration: none;
-}
-.workspace-topbar-home:hover {
-  background: var(--accent);
-}
-.workspace-topbar-current,
-.workspace-topbar-divider {
+.workspace-topbar-current {
   color: var(--muted-foreground);
 }
 .workspace-mode-indicator {
@@ -653,10 +640,6 @@
   }
   .workspace-topbar-actions {
     gap: 2px;
-  }
-  .workspace-topbar-current,
-  .workspace-topbar-divider {
-    display: none;
   }
   .sidebar-scrim {
     position: fixed;

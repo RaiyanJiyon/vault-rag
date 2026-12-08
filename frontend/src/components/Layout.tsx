@@ -620,16 +620,8 @@ export function Layout({ children }: { children?: ReactNode }) {
                 aria-label="Open navigation sidebar"
                 title="Open navigation sidebar"
               />
-              <Link to={homePath} className="workspace-topbar-home">
-                Home
-              </Link>
               {!isChat && (
-                <>
-                  <span className="workspace-topbar-divider">/</span>
-                  <span className="workspace-topbar-current">
-                    {currentPage}
-                  </span>
-                </>
+                <span className="workspace-topbar-current">{currentPage}</span>
               )}
               {isChat && (
                 <span className="workspace-mode-indicator">
