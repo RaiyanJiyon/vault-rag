@@ -3,6 +3,7 @@ import type { SourceCitation } from './chat';
 export interface ConversationSummary {
   id: string;
   title: string;
+  is_pinned: boolean;
   created_at: string;
   updated_at: string;
 }

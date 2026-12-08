@@ -5,11 +5,16 @@ import type {
   ConversationSummary,
 } from '../types/conversation';
 
-export async function createConversation(): Promise<ConversationSummary> {
-  return apiFetch<ConversationSummary>('/api/v1/conversations', {
-    method: 'POST',
-    body: JSON.stringify({}),
-  });
+export async function createConversation(): Promise<
+  Pick<ConversationSummary, 'id' | 'title'>
+> {
+  return apiFetch<Pick<ConversationSummary, 'id' | 'title'>>(
+    '/api/v1/conversations',
+    {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }
+  );
 }
 
 export async function fetchConversations(
@@ -34,4 +39,14 @@ export async function fetchConversation(
 
 export async function deleteConversation(id: string): Promise<void> {
   await apiFetch<void>(`/api/v1/conversations/${id}`, { method: 'DELETE' });
+}
+
+export async function updateConversation(
+  id: string,
+  updates: { title?: string; is_pinned?: boolean }
+): Promise<ConversationSummary> {
+  return apiFetch<ConversationSummary>(`/api/v1/conversations/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(updates),
+  });
 }

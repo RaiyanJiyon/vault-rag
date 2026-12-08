@@ -15,6 +15,7 @@ from app.schemas.conversation import (
     ConversationListResponse,
     ConversationMessageResponse,
     ConversationSummary,
+    ConversationUpdate,
 )
 
 router = APIRouter()
@@ -95,7 +96,7 @@ async def list_conversations(
     )
 
     total = await db.scalar(select(func.count()).select_from(Conversation).where(*filters))
-    result = await db.execute(select(Conversation).where(*filters).order_by(Conversation.updated_at.desc()).offset((page - 1) * page_size).limit(page_size))
+    result = await db.execute(select(Conversation).where(*filters).order_by(Conversation.is_pinned.desc(), Conversation.updated_at.desc()).offset((page - 1) * page_size).limit(page_size))
     conversations = result.scalars().all()
     return ConversationListResponse(
         total=total or 0,
@@ -103,6 +104,27 @@ async def list_conversations(
         page_size=page_size,
         items=[ConversationSummary.model_validate(conversation) for conversation in conversations],
     )
+
+
+@router.patch(
+    "/{conversation_id}",
+    response_model=ConversationSummary,
+    summary="Rename or pin a conversation",
+)
+async def update_conversation(
+    conversation_id: uuid.UUID,
+    payload: ConversationUpdate,
+    current_user: ConversationUser,
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> ConversationSummary:
+    conversation = await _get_owned_conversation(conversation_id, current_user, db)
+    if payload.title is not None:
+        conversation.title = payload.title
+    if payload.is_pinned is not None:
+        conversation.is_pinned = payload.is_pinned
+    await db.commit()
+    await db.refresh(conversation)
+    return ConversationSummary.model_validate(conversation)
 
 
 @router.get(
@@ -121,6 +143,7 @@ async def get_conversation(
     return ConversationDetail(
         id=conversation.id,
         title=conversation.title,
+        is_pinned=conversation.is_pinned,
         created_at=conversation.created_at,
         updated_at=conversation.updated_at,
         messages=[ConversationMessageResponse.model_validate(message) for message in messages],

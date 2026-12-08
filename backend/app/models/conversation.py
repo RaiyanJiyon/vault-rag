@@ -23,6 +23,7 @@ class Conversation(Base):
         nullable=False,
     )
     title: Mapped[str] = mapped_column(String(120), nullable=False, default="New chat", server_default="New chat")
+    is_pinned: Mapped[bool] = mapped_column(nullable=False, default=False, server_default="false")
     allowed_departments: Mapped[list[str]] = mapped_column(
         JSONB,
         nullable=False,
