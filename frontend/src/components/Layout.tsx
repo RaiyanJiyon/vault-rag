@@ -14,6 +14,7 @@ import {
   ShieldCheck,
   LogOut,
   Moon,
+  Monitor,
   Sun,
   Palette,
   MoreHorizontal,
@@ -86,6 +87,8 @@ interface NavigationItem {
   href: string;
   icon: LucideIcon;
 }
+
+type ThemePreference = 'light' | 'dark' | 'system';
 
 function WorkspaceNavigation({
   items,
@@ -562,16 +565,29 @@ export function Layout({ children }: { children?: ReactNode }) {
   const isChat =
     location.pathname === '/' || location.pathname.startsWith('/chat/');
   const canUseChat = user?.role === 'user' || user?.role === 'hr_manager';
-  const [isDark, setIsDark] = useState(
-    () =>
-      typeof window !== 'undefined' &&
-      window.localStorage.getItem('vaultrag-theme') === 'dark'
-  );
+  const [theme, setTheme] = useState<ThemePreference>(() => {
+    if (typeof window === 'undefined') return 'light';
+    const savedTheme = window.localStorage.getItem('vaultrag-theme');
+    return savedTheme === 'dark' || savedTheme === 'system'
+      ? savedTheme
+      : 'light';
+  });
 
   useEffect(() => {
-    document.documentElement.classList.toggle('dark', isDark);
-    window.localStorage.setItem('vaultrag-theme', isDark ? 'dark' : 'light');
-  }, [isDark]);
+    const systemPreference = window.matchMedia('(prefers-color-scheme: dark)');
+    const applyTheme = () => {
+      const isDark =
+        theme === 'dark' || (theme === 'system' && systemPreference.matches);
+      document.documentElement.classList.toggle('dark', isDark);
+    };
+
+    applyTheme();
+    window.localStorage.setItem('vaultrag-theme', theme);
+
+    if (theme !== 'system') return;
+    systemPreference.addEventListener('change', applyTheme);
+    return () => systemPreference.removeEventListener('change', applyTheme);
+  }, [theme]);
 
   const navigation: NavigationItem[] = [
     { name: 'Documents', href: '/documents', icon: FileText },
@@ -668,8 +684,10 @@ export function Layout({ children }: { children?: ReactNode }) {
                   </DropdownMenuSubTrigger>
                   <DropdownMenuSubContent>
                     <DropdownMenuRadioGroup
-                      value={isDark ? 'dark' : 'light'}
-                      onValueChange={(value) => setIsDark(value === 'dark')}
+                      value={theme}
+                      onValueChange={(value) =>
+                        setTheme(value as ThemePreference)
+                      }
                     >
                       <DropdownMenuRadioItem value="light">
                         <Sun aria-hidden="true" />
@@ -678,6 +696,10 @@ export function Layout({ children }: { children?: ReactNode }) {
                       <DropdownMenuRadioItem value="dark">
                         <Moon aria-hidden="true" />
                         Dark
+                      </DropdownMenuRadioItem>
+                      <DropdownMenuRadioItem value="system">
+                        <Monitor aria-hidden="true" />
+                        System
                       </DropdownMenuRadioItem>
                     </DropdownMenuRadioGroup>
                   </DropdownMenuSubContent>
