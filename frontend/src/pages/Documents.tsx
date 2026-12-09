@@ -322,7 +322,7 @@ export function Documents() {
             >
               <SelectValue />
             </SelectTrigger>
-            <SelectContent>
+            <SelectContent alignItemWithTrigger={false}>
               <SelectItem value="All">All Departments</SelectItem>
               <SelectItem value="General">General</SelectItem>
               <SelectItem value="Engineering">Engineering</SelectItem>
