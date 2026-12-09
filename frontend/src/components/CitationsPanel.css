@@ -1,0 +1,141 @@
+.citation-sources {
+  position: relative;
+  margin-top: 10px;
+}
+
+.citation-source-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.citation-source-chip {
+  max-width: min(100%, 260px);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--muted);
+  padding: 3px 9px;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease;
+}
+
+.citation-source-chip:hover,
+.citation-source-chip[aria-expanded='true'] {
+  border-color: color-mix(in srgb, var(--primary) 32%, var(--border));
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+
+.citation-source-chip:focus-visible,
+.citation-source-close:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.citation-source-details {
+  width: min(100%, 360px);
+  margin-top: 7px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 10%);
+}
+
+.citation-source-details-header {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 11px 7px;
+}
+
+.citation-source-file-icon {
+  display: grid;
+  width: 26px;
+  height: 26px;
+  flex: 0 0 26px;
+  place-items: center;
+  border-radius: 7px;
+  background: var(--accent);
+  color: var(--primary);
+}
+
+.citation-source-file-icon svg {
+  width: 14px;
+  height: 14px;
+}
+
+.citation-source-filename {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.citation-source-close {
+  display: grid;
+  width: 26px;
+  height: 26px;
+  flex: 0 0 26px;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+
+.citation-source-close:hover {
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+
+.citation-source-close svg {
+  width: 14px;
+  height: 14px;
+}
+
+.citation-source-count {
+  margin: 0;
+  padding: 0 11px 8px 45px;
+  color: var(--muted-foreground);
+  font-size: 10px;
+}
+
+.citation-source-locations {
+  display: grid;
+  gap: 1px;
+  margin: 0;
+  padding: 0 7px 7px;
+  list-style: none;
+}
+
+.citation-source-locations li {
+  display: flex;
+  min-height: 28px;
+  align-items: center;
+  gap: 7px;
+  border-radius: 7px;
+  padding: 4px 8px;
+  color: var(--foreground);
+  font-size: 11px;
+}
+
+.citation-source-locations li + li {
+  border-top: 1px solid var(--border);
+}

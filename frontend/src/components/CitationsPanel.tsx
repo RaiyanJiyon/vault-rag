@@ -1,76 +1,93 @@
 import { useState } from 'react';
-import { ChevronDown, ChevronRight, FileText, Bookmark } from 'lucide-react';
+import { FileText, X } from 'lucide-react';
 import type { SourceCitation } from '../types/chat';
-import { Badge } from './ui/badge';
-import { Button } from './ui/button';
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from './ui/collapsible';
+import './CitationsPanel.css';
 
 interface CitationsPanelProps {
   sources: SourceCitation[];
 }
 
 export function CitationsPanel({ sources }: CitationsPanelProps) {
-  const [isOpen, setIsOpen] = useState(false);
+  const [openDocumentId, setOpenDocumentId] = useState<string | null>(null);
 
   if (!sources || sources.length === 0) return null;
 
-  return (
-    <Collapsible
-      open={isOpen}
-      onOpenChange={setIsOpen}
-      className="mt-3 overflow-hidden rounded-xl border border-border bg-card text-xs"
-    >
-      <CollapsibleTrigger
-        render={
-          <Button
-            variant="ghost"
-            className="h-auto w-full justify-between rounded-none px-3.5 py-2.5 text-muted-foreground"
-          />
-        }
-      >
-        <span className="flex items-center gap-2">
-          <Bookmark className="h-3.5 w-3.5 text-primary" />
-          <span className="font-semibold text-foreground">
-            Source citations ({sources.length})
-          </span>
-        </span>
-        {isOpen ? (
-          <ChevronDown className="h-4 w-4" />
-        ) : (
-          <ChevronRight className="h-4 w-4" />
-        )}
-      </CollapsibleTrigger>
+  const documents = Array.from(
+    sources.reduce((groups, source) => {
+      const existing = groups.get(source.document_id);
+      if (existing) {
+        existing.push(source);
+      } else {
+        groups.set(source.document_id, [source]);
+      }
+      return groups;
+    }, new Map<string, SourceCitation[]>())
+  );
+  const activeDocument = documents.find(([id]) => id === openDocumentId);
 
-      <CollapsibleContent className="border-t border-border bg-muted/30 p-2">
-        {sources.map((source) => (
-          <div
-            key={`${source.document_id}-${source.chunk_index}`}
-            className="flex items-start justify-between gap-3 rounded-lg p-2 hover:bg-muted/50"
-          >
-            <div className="flex min-w-0 items-start gap-2.5">
-              <FileText className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-              <div className="min-w-0">
-                <p className="truncate font-medium text-foreground">
-                  {source.document_filename}
-                </p>
-                <p className="mt-0.5 text-[11px] text-muted-foreground">
-                  Chunk #{source.chunk_index}
-                  {source.page_number != null &&
-                    ` • Page ${source.page_number}`}
-                  {source.section && ` • ${source.section}`}
-                </p>
-              </div>
-            </div>
-            <Badge variant="secondary" className="shrink-0 text-[10px]">
-              Score: {source.relevance_score.toFixed(4)}
-            </Badge>
-          </div>
-        ))}
-      </CollapsibleContent>
-    </Collapsible>
+  return (
+    <div className="citation-sources">
+      <div className="citation-source-chips" aria-label="Sources used">
+        {documents.map(([documentId, documentSources]) => {
+          const isOpen = openDocumentId === documentId;
+          const filename = documentSources[0].document_filename;
+
+          return (
+            <button
+              key={documentId}
+              type="button"
+              className="citation-source-chip"
+              aria-expanded={isOpen}
+              aria-label={`${filename}, ${documentSources.length} cited ${documentSources.length === 1 ? 'passage' : 'passages'}`}
+              title={filename}
+              onClick={() => setOpenDocumentId(isOpen ? null : documentId)}
+            >
+              {filename}
+            </button>
+          );
+        })}
+      </div>
+
+      {activeDocument && (
+        <section
+          className="citation-source-details"
+          aria-label={`Citation details for ${activeDocument[1][0].document_filename}`}
+        >
+          <header className="citation-source-details-header">
+            <span className="citation-source-file-icon" aria-hidden="true">
+              <FileText />
+            </span>
+            <span className="citation-source-filename">
+              {activeDocument[1][0].document_filename}
+            </span>
+            <button
+              type="button"
+              className="citation-source-close"
+              aria-label="Close citation details"
+              onClick={() => setOpenDocumentId(null)}
+            >
+              <X aria-hidden="true" />
+            </button>
+          </header>
+          <p className="citation-source-count">
+            {activeDocument[1].length} cited{' '}
+            {activeDocument[1].length === 1 ? 'passage' : 'passages'}
+          </p>
+          <ul className="citation-source-locations">
+            {activeDocument[1].map((source) => (
+              <li key={`${source.document_id}-${source.chunk_index}`}>
+                {source.page_number != null && (
+                  <span>Page {source.page_number}</span>
+                )}
+                {source.section && <span>{source.section}</span>}
+                {source.page_number == null && !source.section && (
+                  <span>Chunk #{source.chunk_index}</span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
   );
 }
