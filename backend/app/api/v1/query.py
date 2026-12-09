@@ -199,8 +199,7 @@ async def _prepare_conversation(
         await db.execute(
             delete(ConversationMessage).where(
                 ConversationMessage.conversation_id == conversation.id,
-                tuple_(ConversationMessage.created_at, ConversationMessage.id)
-                > tuple_(target_message.created_at, target_message.id),
+                tuple_(ConversationMessage.created_at, ConversationMessage.id) > tuple_(target_message.created_at, target_message.id),
             )
         )
         await db.flush()
