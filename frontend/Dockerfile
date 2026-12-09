@@ -10,9 +10,11 @@ RUN pnpm install --frozen-lockfile
 COPY . .
 RUN pnpm build
 
-FROM nginxinc/nginx-unprivileged:1.27-alpine
+FROM nginxinc/nginx-unprivileged:1.27-alpine AS runtime
 
 USER root
+# Bust CI layer cache on this stage so Alpine security patches are never skipped
+ARG CACHE_BUST=1
 RUN apk upgrade --no-cache
 USER 101
 

@@ -242,7 +242,10 @@ jobs:
         with:
           context: ./backend
           load: true
+          pull: true
           tags: vaultrag-api:ci
+          build-args: |
+            CACHE_BUST=${{ github.run_id }}-${{ github.run_attempt }}
           cache-from: type=gha,scope=api
           cache-to: type=gha,mode=max,scope=api
 
@@ -281,7 +284,10 @@ jobs:
         with:
           context: ./frontend
           load: true
+          pull: true
           tags: vaultrag-web:ci
+          build-args: |
+            CACHE_BUST=${{ github.run_id }}-${{ github.run_attempt }}
           cache-from: type=gha,scope=web
           cache-to: type=gha,mode=max,scope=web
 

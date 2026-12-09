@@ -12,9 +12,12 @@ FROM python:3.11-slim AS runtime
 
 WORKDIR /app
 
-# Apply Debian security patches (e.g., libzstd1) and remove unused base-image pip/setuptools/wheel
+# Bust CI layer cache on this stage so Debian security patches are never skipped
+ARG CACHE_BUST=1
+
+# Apply Debian security patches (e.g., libc6, libzstd1) and remove unused base-image pip/setuptools/wheel
 RUN apt-get update \
-    && apt-get upgrade -y --no-install-recommends \
+    && apt-get dist-upgrade -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/* \
               /usr/local/lib/python3.11/site-packages/pip* \
               /usr/local/lib/python3.11/site-packages/setuptools* \
