@@ -163,8 +163,7 @@
   align-items: center;
 }
 
-[data-slot='sidebar'][data-collapsible='icon']
-  [data-slot='sidebar-menu-item'] {
+[data-slot='sidebar'][data-collapsible='icon'] [data-slot='sidebar-menu-item'] {
   display: flex;
   justify-content: center;
 }
@@ -180,7 +179,8 @@
 }
 
 [data-slot='sidebar'][data-collapsible='icon']
-  [data-slot='sidebar-menu-button'] > span {
+  [data-slot='sidebar-menu-button']
+  > span {
   display: none;
 }
 
