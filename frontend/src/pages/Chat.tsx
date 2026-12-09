@@ -1,6 +1,14 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router';
-import { Send, AlertTriangle, Clock } from 'lucide-react';
+import {
+  Send,
+  AlertTriangle,
+  Clock,
+  Copy,
+  Check,
+  Pencil,
+  X,
+} from 'lucide-react';
 import type { ChatMessage, SourceCitation } from '../types/chat';
 import { streamQuery } from '../services/chat';
 import {
@@ -33,6 +41,9 @@ export function Chat() {
   const [historyError, setHistoryError] = useState('');
   const [input, setInput] = useState('');
   const [isGenerating, setIsGenerating] = useState(false);
+  const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState('');
+  const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
   const topK = 3;
   const isFreshChat =
     messages.length === 0 && !isLoadingHistory && !historyError;
@@ -103,8 +114,8 @@ export function Chat() {
     };
   }, [routeConversationId]);
 
-  const handleSend = async (queryText?: string) => {
-    const trimmedQuery = (queryText || input).trim();
+  const handleSend = async (queryText?: string, replaceMessageId?: string) => {
+    const trimmedQuery = (queryText ?? input).trim();
     if (!trimmedQuery || isGenerating || isLoadingHistory) return;
 
     const userMessage: ChatMessage = {
@@ -130,7 +141,21 @@ export function Chat() {
       sources: [],
     };
 
-    setMessages((prev) => [...prev, userMessage, assistantPlaceholder]);
+    setMessages((prev) => {
+      if (!replaceMessageId)
+        return [...prev, userMessage, assistantPlaceholder];
+
+      const messageIndex = prev.findIndex(
+        (message) => message.id === replaceMessageId && message.role === 'user'
+      );
+      if (messageIndex < 0) return prev;
+
+      return [
+        ...prev.slice(0, messageIndex),
+        { ...prev[messageIndex], content: trimmedQuery },
+        assistantPlaceholder,
+      ];
+    });
     setInput('');
     setIsGenerating(true);
 
@@ -217,7 +242,8 @@ export function Chat() {
         abortController.signal,
         topK,
         true,
-        conversationId
+        conversationId,
+        replaceMessageId
       );
       window.dispatchEvent(new CustomEvent('vaultrag:conversations-changed'));
       if (routeConversationId === 'new') {
@@ -245,6 +271,29 @@ export function Chat() {
       );
       setIsGenerating(false);
     }
+  };
+
+  const handleCopyPrompt = async (message: ChatMessage) => {
+    try {
+      await navigator.clipboard.writeText(message.content);
+      setCopiedMessageId(message.id);
+      window.setTimeout(() => setCopiedMessageId(null), 1400);
+    } catch {
+      setCopiedMessageId(null);
+    }
+  };
+
+  const handleEditPrompt = (message: ChatMessage) => {
+    setEditingMessageId(message.id);
+    setEditDraft(message.content);
+  };
+
+  const submitEditedPrompt = (messageId: string) => {
+    const updatedPrompt = editDraft.trim();
+    if (!updatedPrompt || isGenerating) return;
+    setEditingMessageId(null);
+    setEditDraft('');
+    void handleSend(updatedPrompt, messageId);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -281,6 +330,10 @@ export function Chat() {
     </InputGroup>
   );
 
+  const latestUserMessageId = [...messages]
+    .reverse()
+    .find((message) => message.role === 'user')?.id;
+
   return (
     <section
       className={`chat-page ${isFreshChat ? 'chat-page-empty' : ''}`}
@@ -315,51 +368,127 @@ export function Chat() {
                 className={`chat-message ${msg.role === 'user' ? 'chat-message-user' : 'chat-message-assistant'}`}
               >
                 <div className="chat-message-content">
-                  <div
-                    className={`chat-message-body ${msg.role === 'user' ? 'user-bubble' : ''} ${msg.isRefusal ? 'refusal-bubble' : ''}`}
-                  >
-                    {msg.isRefusal && (
-                      <div className="chat-refusal-label">
-                        <AlertTriangle aria-hidden="true" />
-                        <span>
-                          Security refusal:{' '}
-                          {msg.refusalReason || 'Restricted query'}
-                        </span>
+                  {msg.role === 'user' && editingMessageId === msg.id ? (
+                    <div className="chat-message-edit">
+                      <textarea
+                        aria-label="Edit your latest prompt"
+                        autoFocus
+                        value={editDraft}
+                        onChange={(event) => setEditDraft(event.target.value)}
+                        onKeyDown={(event) => {
+                          if (
+                            event.key === 'Enter' &&
+                            (event.metaKey || event.ctrlKey)
+                          ) {
+                            event.preventDefault();
+                            submitEditedPrompt(msg.id);
+                          }
+                          if (event.key === 'Escape') {
+                            setEditingMessageId(null);
+                            setEditDraft('');
+                          }
+                        }}
+                      />
+                      <div className="chat-message-edit-actions">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingMessageId(null);
+                            setEditDraft('');
+                          }}
+                        >
+                          <X aria-hidden="true" />
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!editDraft.trim() || isGenerating}
+                          onClick={() => submitEditedPrompt(msg.id)}
+                        >
+                          <Check aria-hidden="true" />
+                          Update
+                        </button>
                       </div>
-                    )}
-                    <div className="chat-message-text">
-                      {msg.content ||
-                        (msg.isStreaming ? (
-                          <span
-                            className="chat-typing"
-                            aria-label="Generating response"
-                          >
-                            <i />
-                            <i />
-                            <i />
-                          </span>
-                        ) : (
-                          ''
-                        ))}
                     </div>
-                    {msg.role === 'assistant' &&
-                      !msg.isStreaming &&
-                      !msg.isRefusal && (
-                        <div className="chat-answer-meta">
-                          {msg.confidenceScore != null && (
-                            <Badge variant="secondary">
-                              Confidence {msg.confidenceScore}%
-                            </Badge>
-                          )}
-                          {msg.latencyMs != null && (
-                            <Badge variant="outline">
-                              <Clock aria-hidden="true" />{' '}
-                              {(msg.latencyMs / 1000).toFixed(1)}s
-                            </Badge>
-                          )}
+                  ) : (
+                    <div
+                      className={`chat-message-body ${msg.role === 'user' ? 'user-bubble' : ''} ${msg.isRefusal ? 'refusal-bubble' : ''}`}
+                    >
+                      {msg.isRefusal && (
+                        <div className="chat-refusal-label">
+                          <AlertTriangle aria-hidden="true" />
+                          <span>
+                            Security refusal:{' '}
+                            {msg.refusalReason || 'Restricted query'}
+                          </span>
                         </div>
                       )}
-                  </div>
+                      <div className="chat-message-text">
+                        {msg.content ||
+                          (msg.isStreaming ? (
+                            <span
+                              className="chat-typing"
+                              aria-label="Generating response"
+                            >
+                              <i />
+                              <i />
+                              <i />
+                            </span>
+                          ) : (
+                            ''
+                          ))}
+                      </div>
+                      {msg.role === 'assistant' &&
+                        !msg.isStreaming &&
+                        !msg.isRefusal && (
+                          <div className="chat-answer-meta">
+                            {msg.confidenceScore != null && (
+                              <Badge variant="secondary">
+                                Confidence {msg.confidenceScore}%
+                              </Badge>
+                            )}
+                            {msg.latencyMs != null && (
+                              <Badge variant="outline">
+                                <Clock aria-hidden="true" />{' '}
+                                {(msg.latencyMs / 1000).toFixed(1)}s
+                              </Badge>
+                            )}
+                          </div>
+                        )}
+                    </div>
+                  )}
+                  {msg.role === 'user' && editingMessageId !== msg.id && (
+                    <div className="chat-user-message-actions">
+                      <button
+                        type="button"
+                        aria-label={
+                          copiedMessageId === msg.id
+                            ? 'Prompt copied'
+                            : 'Copy prompt'
+                        }
+                        title={
+                          copiedMessageId === msg.id ? 'Copied' : 'Copy prompt'
+                        }
+                        onClick={() => void handleCopyPrompt(msg)}
+                      >
+                        {copiedMessageId === msg.id ? (
+                          <Check aria-hidden="true" />
+                        ) : (
+                          <Copy aria-hidden="true" />
+                        )}
+                      </button>
+                      {msg.id === latestUserMessageId && !isGenerating && (
+                        <button
+                          type="button"
+                          aria-label="Edit latest prompt"
+                          title="Edit prompt"
+                          onClick={() => handleEditPrompt(msg)}
+                        >
+                          <Pencil aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+                  )}
                   {msg.role === 'assistant' && msg.sources && (
                     <CitationsPanel sources={msg.sources} />
                   )}

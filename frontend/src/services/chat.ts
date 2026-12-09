@@ -82,7 +82,8 @@ export async function streamQuery(
   signal?: AbortSignal,
   topK = 5,
   allowRefresh = true,
-  conversationId?: string
+  conversationId?: string,
+  replaceMessageId?: string
 ): Promise<void> {
   const response = await fetch('/api/v1/query/stream', {
     method: 'POST',
@@ -95,6 +96,7 @@ export async function streamQuery(
         retrieval_strategy: 'hybrid',
       },
       ...(conversationId ? { conversation_id: conversationId } : {}),
+      ...(replaceMessageId ? { replace_message_id: replaceMessageId } : {}),
     }),
     signal,
   });
@@ -102,7 +104,15 @@ export async function streamQuery(
   if (response.status === 401 && allowRefresh) {
     const refreshed = await attemptSessionRefresh();
     if (refreshed) {
-      return streamQuery(query, callbacks, signal, topK, false, conversationId);
+      return streamQuery(
+        query,
+        callbacks,
+        signal,
+        topK,
+        false,
+        conversationId,
+        replaceMessageId
+      );
     }
   }
 

@@ -10,7 +10,7 @@ from typing import Annotated, Any
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
-from sqlalchemy import select
+from sqlalchemy import delete, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -38,6 +38,13 @@ from app.services.retrieval.retriever import RetrievedChunk
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
+
+
+def _conversation_title(query_text: str) -> str:
+    title = " ".join(query_text.split())
+    if len(title) > 120:
+        title = title[:117].rsplit(" ", 1)[0] or title[:117]
+    return title
 
 
 async def _retrieve_by_strategy(
@@ -144,6 +151,8 @@ async def _prepare_conversation(
     is_sensitive: bool,
 ) -> Conversation | None:
     if payload.conversation_id is None:
+        if payload.replace_message_id is not None:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="A conversation is required to edit a prompt")
         return None
     if current_user.role not in {"user", "hr_manager"}:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found")
@@ -159,11 +168,46 @@ async def _prepare_conversation(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found")
 
     safe_query = "Sensitive question (redacted)" if is_sensitive else payload.query
+    if payload.replace_message_id is not None:
+        target_result = await db.execute(
+            select(ConversationMessage).where(
+                ConversationMessage.id == payload.replace_message_id,
+                ConversationMessage.conversation_id == conversation.id,
+                ConversationMessage.role == "user",
+            )
+        )
+        target_message = target_result.scalar_one_or_none()
+        latest_user_result = await db.execute(
+            select(ConversationMessage)
+            .where(
+                ConversationMessage.conversation_id == conversation.id,
+                ConversationMessage.role == "user",
+            )
+            .order_by(ConversationMessage.created_at.desc(), ConversationMessage.id.desc())
+            .limit(1)
+        )
+        latest_user_message = latest_user_result.scalar_one_or_none()
+        if target_message is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Prompt not found")
+        if latest_user_message is None or latest_user_message.id != target_message.id:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Only the latest prompt can be edited")
+
+        if conversation.title == _conversation_title(target_message.content):
+            conversation.title = _conversation_title(safe_query)
+        target_message.content = safe_query
+        conversation.updated_at = datetime.now(UTC)
+        await db.execute(
+            delete(ConversationMessage).where(
+                ConversationMessage.conversation_id == conversation.id,
+                tuple_(ConversationMessage.created_at, ConversationMessage.id)
+                > tuple_(target_message.created_at, target_message.id),
+            )
+        )
+        await db.flush()
+        return conversation
+
     if conversation.title == "New chat":
-        title = " ".join(safe_query.split())
-        if len(title) > 120:
-            title = title[:117].rsplit(" ", 1)[0] or title[:117]
-        conversation.title = title
+        conversation.title = _conversation_title(safe_query)
     await _record_conversation_message(
         db,
         conversation,
