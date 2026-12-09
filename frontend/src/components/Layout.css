@@ -351,8 +351,7 @@
 }
 
 .chat-history-row:hover .chat-history-actions,
-.chat-history-item:focus-within .chat-history-actions,
-.chat-history-row[data-pinned='true'] .chat-history-actions {
+.chat-history-item:focus-within .chat-history-actions {
   opacity: 1;
   pointer-events: auto;
 }

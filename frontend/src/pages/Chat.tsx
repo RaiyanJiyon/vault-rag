@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router';
-import { Send, Bot, AlertTriangle, Zap } from 'lucide-react';
+import { Send, AlertTriangle, Clock } from 'lucide-react';
 import type { ChatMessage, SourceCitation } from '../types/chat';
 import { streamQuery } from '../services/chat';
 import {
@@ -314,15 +314,7 @@ export function Chat() {
                 key={msg.id}
                 className={`chat-message ${msg.role === 'user' ? 'chat-message-user' : 'chat-message-assistant'}`}
               >
-                {msg.role === 'assistant' && (
-                  <div className="chat-assistant-mark">
-                    <Bot aria-hidden="true" />
-                  </div>
-                )}
                 <div className="chat-message-content">
-                  {msg.role === 'assistant' && (
-                    <p className="chat-assistant-name">VaultRAG</p>
-                  )}
                   <div
                     className={`chat-message-body ${msg.role === 'user' ? 'user-bubble' : ''} ${msg.isRefusal ? 'refusal-bubble' : ''}`}
                   >
@@ -361,7 +353,7 @@ export function Chat() {
                           )}
                           {msg.latencyMs != null && (
                             <Badge variant="outline">
-                              <Zap aria-hidden="true" />{' '}
+                              <Clock aria-hidden="true" />{' '}
                               {(msg.latencyMs / 1000).toFixed(1)}s
                             </Badge>
                           )}
