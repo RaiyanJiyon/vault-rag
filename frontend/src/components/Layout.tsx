@@ -597,6 +597,7 @@ export function Layout({ children }: { children?: ReactNode }) {
       ? savedTheme
       : 'light';
   });
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
 
   useEffect(() => {
     const systemPreference = window.matchMedia('(prefers-color-scheme: dark)');
@@ -656,7 +657,10 @@ export function Layout({ children }: { children?: ReactNode }) {
           </SidebarContent>
 
           <SidebarFooter className="p-3">
-            <DropdownMenu>
+            <DropdownMenu
+              open={accountMenuOpen}
+              onOpenChange={(open) => setAccountMenuOpen(open)}
+            >
               <DropdownMenuTrigger
                 render={
                   <Button
@@ -712,9 +716,10 @@ export function Layout({ children }: { children?: ReactNode }) {
                   <DropdownMenuSubContent>
                     <DropdownMenuRadioGroup
                       value={theme}
-                      onValueChange={(value) =>
-                        setTheme(value as ThemePreference)
-                      }
+                      onValueChange={(value) => {
+                        setTheme(value as ThemePreference);
+                        setAccountMenuOpen(false);
+                      }}
                     >
                       <DropdownMenuRadioItem value="light">
                         <Sun aria-hidden="true" />

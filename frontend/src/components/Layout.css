@@ -131,6 +131,11 @@
   transition: opacity 120ms ease;
 }
 
+.workspace-collapsed-brand .workspace-collapsed-expand {
+  width: 40px;
+  height: 40px;
+}
+
 .workspace-collapsed-brand:hover .workspace-collapsed-logo,
 .workspace-collapsed-brand:focus-within .workspace-collapsed-logo {
   opacity: 0;
