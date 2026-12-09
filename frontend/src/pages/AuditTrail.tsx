@@ -294,7 +294,7 @@ export function AuditTrail() {
           <SelectTrigger id="audit-action-filter" className="h-9 w-48 text-xs">
             <SelectValue />
           </SelectTrigger>
-          <SelectContent>
+          <SelectContent alignItemWithTrigger={false}>
             <SelectItem value="all">All Actions</SelectItem>
             <SelectItem value="USER_LOGIN">User Login</SelectItem>
             <SelectItem value="USER_LOGOUT">User Logout</SelectItem>
