@@ -153,6 +153,32 @@
   display: block;
 }
 
+/* Keep the icon rail's navigation centered like its logo and account avatar. */
+[data-slot='sidebar'][data-collapsible='icon'] [data-slot='sidebar-group'] {
+  align-items: center;
+}
+
+[data-slot='sidebar'][data-collapsible='icon']
+  [data-slot='sidebar-menu-item'] {
+  display: flex;
+  justify-content: center;
+}
+
+[data-slot='sidebar'][data-collapsible='icon'] [data-slot='sidebar-menu'] {
+  gap: 0.375rem;
+}
+
+[data-slot='sidebar'][data-collapsible='icon']
+  [data-slot='sidebar-menu-button'] {
+  justify-content: center;
+  margin-inline: auto;
+}
+
+[data-slot='sidebar'][data-collapsible='icon']
+  [data-slot='sidebar-menu-button'] > span {
+  display: none;
+}
+
 [data-slot='sidebar'][data-collapsible='icon'] .workspace-account-copy {
   display: none;
 }
