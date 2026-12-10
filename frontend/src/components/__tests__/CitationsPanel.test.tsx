@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { CitationsPanel } from '../CitationsPanel';
 import type { SourceCitation } from '../../types/chat';
@@ -21,21 +21,28 @@ describe('CitationsPanel', () => {
     expect(container.firstChild).toBeNull();
   });
 
-  it('toggles source citation details when clicked', async () => {
+  it('shows citation details from the filename chip', async () => {
     const user = userEvent.setup();
     render(<CitationsPanel sources={mockSources} />);
 
-    const toggleButton = screen.getByRole('button', {
-      name: /Source Citations \(1\)/i,
+    const sourceChip = screen.getByRole('button', {
+      name: /hr_policy_2026\.docx, 1 cited passage/i,
     });
-    expect(screen.queryByText('hr_policy_2026.docx')).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('region', {
+        name: /Citation details for hr_policy_2026\.docx/i,
+      })
+    ).not.toBeInTheDocument();
 
-    await user.click(toggleButton);
+    await user.click(sourceChip);
 
-    expect(screen.getByText('hr_policy_2026.docx')).toBeInTheDocument();
-    expect(screen.getByText(/Chunk #4/)).toBeInTheDocument();
-    expect(screen.getByText(/Page 2/)).toBeInTheDocument();
-    expect(screen.getByText(/Leave Entitlements/)).toBeInTheDocument();
-    expect(screen.getByText(/Score: 0.0325/)).toBeInTheDocument();
+    const details = screen.getByRole('region', {
+      name: /Citation details for hr_policy_2026\.docx/i,
+    });
+    expect(
+      within(details).getByText('hr_policy_2026.docx')
+    ).toBeInTheDocument();
+    expect(within(details).getByText('Page 2')).toBeInTheDocument();
+    expect(within(details).getByText('Leave Entitlements')).toBeInTheDocument();
   });
 });
