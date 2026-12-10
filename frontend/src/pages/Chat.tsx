@@ -30,6 +30,27 @@ const createId = (): string =>
     ? crypto.randomUUID()
     : `${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
 
+const formatMessageTimestamp = (timestamp: string): string => {
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) return '';
+
+  const now = new Date();
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  const isSameDay = (first: Date, second: Date) =>
+    first.getFullYear() === second.getFullYear() &&
+    first.getMonth() === second.getMonth() &&
+    first.getDate() === second.getDate();
+  const time = date.toLocaleTimeString([], {
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+
+  if (isSameDay(date, now)) return `Today ${time}`;
+  if (isSameDay(date, yesterday)) return `Yesterday ${time}`;
+  return `${date.toLocaleDateString([], { month: 'short', day: 'numeric' })} ${time}`;
+};
+
 export function Chat() {
   const { conversationId: routeConversationId = 'new' } = useParams();
   const navigate = useNavigate();
@@ -85,10 +106,7 @@ export function Chat() {
             id: message.id,
             role: message.role,
             content: message.content,
-            timestamp: new Date(message.created_at).toLocaleTimeString([], {
-              hour: '2-digit',
-              minute: '2-digit',
-            }),
+            timestamp: message.created_at,
             sources: message.sources,
             confidenceScore: message.confidence_score,
             isRefusal: message.is_refusal,
@@ -122,10 +140,7 @@ export function Chat() {
       id: createId(),
       role: 'user',
       content: trimmedQuery,
-      timestamp: new Date().toLocaleTimeString([], {
-        hour: '2-digit',
-        minute: '2-digit',
-      }),
+      timestamp: new Date().toISOString(),
     };
 
     const assistantMsgId = createId();
@@ -133,10 +148,7 @@ export function Chat() {
       id: assistantMsgId,
       role: 'assistant',
       content: '',
-      timestamp: new Date().toLocaleTimeString([], {
-        hour: '2-digit',
-        minute: '2-digit',
-      }),
+      timestamp: new Date().toISOString(),
       isStreaming: true,
       sources: [],
     };
@@ -368,6 +380,14 @@ export function Chat() {
                 className={`chat-message ${msg.role === 'user' ? 'chat-message-user' : 'chat-message-assistant'}`}
               >
                 <div className="chat-message-content">
+                  {msg.role === 'user' && (
+                    <time
+                      className="chat-user-message-time"
+                      dateTime={msg.timestamp}
+                    >
+                      {formatMessageTimestamp(msg.timestamp)}
+                    </time>
+                  )}
                   {msg.role === 'user' && editingMessageId === msg.id ? (
                     <div className="chat-message-edit">
                       <textarea

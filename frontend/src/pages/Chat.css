@@ -67,6 +67,14 @@
 .chat-message-user .chat-message-content {
   max-width: min(82%, 580px);
 }
+.chat-user-message-time {
+  display: block;
+  margin: 0 4px 6px;
+  color: var(--muted-foreground);
+  font-size: 10px;
+  line-height: 1.4;
+  text-align: right;
+}
 .chat-user-message-actions {
   display: flex;
   justify-content: flex-end;
@@ -165,11 +173,16 @@
   line-height: 1.75;
 }
 .chat-message-body.user-bubble {
-  border: 1px solid var(--border);
+  border: 1px solid color-mix(in srgb, var(--brand-teal) 14%, var(--border));
   border-radius: 15px 15px 4px 15px;
-  background: var(--muted);
+  background: var(--brand-teal-soft);
   padding: 11px 15px;
-  color: var(--foreground);
+  color: #173638;
+}
+.dark .chat-message-body.user-bubble {
+  border-color: #285354;
+  background: #123f40;
+  color: #f4fbfa;
 }
 .chat-message-text {
   white-space: pre-wrap;
