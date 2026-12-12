@@ -1,0 +1,219 @@
+import logging
+import re
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+
+from app.services.retrieval.retriever import RetrievedChunk
+
+logger = logging.getLogger(__name__)
+INSUFFICIENT_CONTEXT_ANSWER = "I cannot find sufficient information in the available documents to answer this question."
+
+_ONES = {
+    "zero": 0,
+    "one": 1,
+    "two": 2,
+    "three": 3,
+    "four": 4,
+    "five": 5,
+    "six": 6,
+    "seven": 7,
+    "eight": 8,
+    "nine": 9,
+    "ten": 10,
+    "eleven": 11,
+    "twelve": 12,
+    "thirteen": 13,
+    "fourteen": 14,
+    "fifteen": 15,
+    "sixteen": 16,
+    "seventeen": 17,
+    "eighteen": 18,
+    "nineteen": 19,
+}
+_TENS = {
+    "twenty": 20,
+    "thirty": 30,
+    "forty": 40,
+    "fifty": 50,
+    "sixty": 60,
+    "seventy": 70,
+    "eighty": 80,
+    "ninety": 90,
+}
+_NUMBER_WORDS = [*_ONES, *_TENS]
+for _tens in _TENS:
+    for _ones in list(_ONES)[1:10]:
+        _NUMBER_WORDS.extend((f"{_tens}-{_ones}", f"{_tens} {_ones}"))
+
+_NUMBER_PATTERN = "|".join(
+    re.escape(word) for word in sorted(_NUMBER_WORDS, key=len, reverse=True)
+)
+_QUANTITY_RE = re.compile(
+    rf"(?<![\w.])(?P<number>\d+(?:,\d{{3}})*(?:\.\d+)?|{_NUMBER_PATTERN})"
+    r"\s+(?P<unit>days?\s+per\s+weeks?|hours?\s+per\s+weeks?|"
+    r"days?|weeks?|months?|years?|hours?|minutes?|seconds?|percent|%|"
+    r"USD|EUR|GBP|dollars?|times?)\b",
+    re.IGNORECASE,
+)
+_CURRENCY_SYMBOL_RE = re.compile(
+    r"(?<![\w.])(?P<symbol>\$|€|£)\s*(?P<number>\d+(?:,\d{3})*(?:\.\d+)?)\b"
+)
+_PLACEHOLDER_RE = re.compile(r"<[A-Z][A-Z0-9_]*_\d+>")
+_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9])|[\r\n]+")
+_SOURCE_REFERENCE_RE = re.compile(r"\bSource\s+\[\d+\]", re.IGNORECASE)
+_CONTEXT_STOP_WORDS = {
+    "a", "an", "and", "are", "as", "at", "be", "been", "being", "by",
+    "can", "could", "does", "for", "from", "has", "have", "in", "into",
+    "is", "it", "may", "must", "of", "on", "or", "per", "provided",
+    "the", "their", "this", "to", "up", "was", "were", "will", "with",
+    "once", "every", "after", "before", "during", "eligible", "roles",
+}
+
+
+@dataclass(frozen=True, slots=True)
+class _Quantity:
+    value: str
+    unit: str
+    start: int
+    end: int
+
+
+def _number_value(raw_value: str) -> str:
+    raw_value = raw_value.casefold().replace(",", "").replace("-", " ")
+    if raw_value.replace(".", "", 1).isdigit():
+        return str(float(raw_value)).rstrip("0").rstrip(".") if "." in raw_value else str(int(raw_value))
+
+    parts = raw_value.split()
+    if len(parts) == 1:
+        return str(_ONES.get(parts[0], _TENS.get(parts[0], raw_value)))
+    return str(_TENS[parts[0]] + _ONES[parts[1]])
+
+
+def _canonical_unit(raw_unit: str) -> str:
+    normalized = re.sub(r"\s+", " ", raw_unit.casefold()).strip()
+    if normalized in {"day per week", "days per week"}:
+        return "day_per_week"
+    if normalized in {"hour per week", "hours per week"}:
+        return "hour_per_week"
+    if normalized in {"dollar", "dollars", "usd"}:
+        return "usd"
+    if normalized in {"eur", "gbp"}:
+        return normalized
+    if normalized.endswith("s") and normalized not in {"%"}:
+        normalized = normalized[:-1]
+    return "percent" if normalized == "%" else normalized
+
+
+def _quantities(text: str) -> list[_Quantity]:
+    quantities = [
+        _Quantity(
+            value=_number_value(match.group("number")),
+            unit=_canonical_unit(match.group("unit")),
+            start=match.start(),
+            end=match.end(),
+        )
+        for match in _QUANTITY_RE.finditer(text)
+    ]
+    for match in _CURRENCY_SYMBOL_RE.finditer(text):
+        symbol_unit = {"$": "usd", "€": "eur", "£": "gbp"}[match.group("symbol")]
+        quantities.append(
+            _Quantity(
+                value=_number_value(match.group("number")),
+                unit=symbol_unit,
+                start=match.start(),
+                end=match.end(),
+            )
+        )
+    return quantities
+
+
+def _sentence_containing(text: str, start: int) -> str:
+    sentences = _SENTENCE_SPLIT_RE.split(text)
+    offset = 0
+    for sentence in sentences:
+        sentence_end = offset + len(sentence)
+        if offset <= start <= sentence_end:
+            return sentence
+        offset = sentence_end + 1
+    return text
+
+
+def _context_terms(text: str, start: int, end: int) -> set[str]:
+    sentence = _sentence_containing(text, start)
+    sentence = _QUANTITY_RE.sub(" ", sentence)
+    sentence = _CURRENCY_SYMBOL_RE.sub(" ", sentence)
+    terms = set(re.findall(r"[a-z]{3,}", sentence.casefold()))
+    return terms - _CONTEXT_STOP_WORDS
+
+
+def find_unsupported_quantities(
+    answer: str,
+    chunks: list[RetrievedChunk],
+) -> list[str]:
+    """Return answer quantities not supported by the same fact in retrieved text."""
+    if _PLACEHOLDER_RE.search(answer):
+        return ["redaction placeholder"]
+
+    source_quantities = [
+        (chunk.text, quantity)
+        for chunk in chunks
+        for quantity in _quantities(chunk.text)
+    ]
+    unsupported: list[str] = []
+
+    for quantity in _quantities(answer):
+        answer_terms = _context_terms(answer, quantity.start, quantity.end)
+        supported = any(
+            quantity.value == source_quantity.value
+            and quantity.unit == source_quantity.unit
+            and answer_terms
+            & _context_terms(source_text, source_quantity.start, source_quantity.end)
+            for source_text, source_quantity in source_quantities
+        )
+        if not supported:
+            original = answer[quantity.start : quantity.end]
+            unsupported.append(original)
+
+    return list(dict.fromkeys(unsupported))
+
+
+def strip_inline_source_references(answer: str) -> str:
+    """Remove answer sentences that repeat internal source labels shown by the UI."""
+    kept_lines: list[str] = []
+    for line in answer.splitlines():
+        sentences = re.split(r"(?<=[.!?])\s+(?=[A-Z0-9])", line)
+        kept = [sentence.strip() for sentence in sentences if not _SOURCE_REFERENCE_RE.search(sentence)]
+        if kept:
+            kept_lines.append(" ".join(kept))
+    return "\n".join(kept_lines).strip()
+
+
+async def generate_grounded_answer(
+    generate: Callable[[str], Awaitable[str]],
+    prompt: str,
+    chunks: list[RetrievedChunk],
+    initial_answer: str | None = None,
+) -> str:
+    """Generate or validate an answer, retry once on unsupported quantities, and fail closed."""
+    answer = initial_answer if initial_answer is not None else await generate(prompt)
+    unsupported_quantities = find_unsupported_quantities(answer, chunks)
+
+    if unsupported_quantities:
+        logger.warning(
+            "Generated answer contains unsupported quantities; retrying with stricter grounding"
+        )
+        correction_prompt = (
+            f"{prompt}\n\n"
+            "Correction required: Re-read the excerpts and answer again. Preserve each "
+            "number and its unit exactly as attached to the same fact in the source. "
+            "Do not combine quantities from separate facts. Omit any quantity that "
+            "cannot be verified directly. Do not include source labels or redaction placeholders."
+        )
+        answer = await generate(correction_prompt)
+        if find_unsupported_quantities(answer, chunks):
+            logger.error(
+                "Corrected answer still contains unsupported quantities; using safe fallback"
+            )
+            answer = INSUFFICIENT_CONTEXT_ANSWER
+
+    return strip_inline_source_references(answer)

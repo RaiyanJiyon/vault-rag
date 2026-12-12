@@ -1,5 +1,32 @@
 from presidio_analyzer import Pattern, PatternRecognizer
 
+# Preserve ordinary policy dates and durations. Only redact dates explicitly identified
+# as personal birth dates.
+DATE_OF_BIRTH_PATTERNS = [
+    Pattern(
+        name="explicit_date_of_birth",
+        regex=(
+            r"(?i)\b(?:date\s+of\s+birth|birth\s+date|dob|born(?:\s+on)?)"
+            r"\s*[:=]?\s*(?:is\s+)?(?:"
+            r"\d{4}[-/]\d{1,2}[-/]\d{1,2}|"
+            r"\d{1,2}[-/]\d{1,2}[-/]\d{2,4}|"
+            r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|"
+            r"jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|"
+            r"nov(?:ember)?|dec(?:ember)?)\s+\d{1,2}(?:,)?\s+\d{4}|"
+            r"\d{1,2}\s+(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|"
+            r"may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|"
+            r"nov(?:ember)?|dec(?:ember)?)\s+\d{4})\b"
+        ),
+        score=0.95,
+    )
+]
+
+date_of_birth_recognizer = PatternRecognizer(
+    supported_entity="DATE_OF_BIRTH",
+    patterns=DATE_OF_BIRTH_PATTERNS,
+    name="DateOfBirthRecognizer",
+)
+
 # 1. Salary & Compensation Recognizer
 SALARY_PATTERNS = [
     Pattern(
@@ -141,6 +168,7 @@ email_recognizer = PatternRecognizer(
 )
 
 CUSTOM_RECOGNIZERS = [
+    date_of_birth_recognizer,
     salary_recognizer,
     contract_recognizer,
     performance_recognizer,

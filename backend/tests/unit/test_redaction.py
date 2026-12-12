@@ -49,6 +49,37 @@ def test_custom_recognizers_redaction() -> None:
     assert "ACCOUNT_NUMBER" in entity_types
 
 
+def test_policy_dates_and_durations_are_preserved_while_birth_dates_are_redacted() -> None:
+    engine = RedactionEngine()
+    context = DocumentRedactionContext(document_id=uuid.uuid4())
+    text = (
+        "Annual leave: employees receive 25 days of paid annual leave per calendar year. "
+        "Up to five unused days may be carried over to the next year and must be used by 31 March. "
+        "Eligible roles may work remotely up to three days per week. "
+        "A home office allowance is provided once every three years. "
+        "Bereavement leave: five days of paid leave. "
+        "Jordan Lee, date of birth 1990-04-17. Review meeting scheduled for 12/05/2026."
+    )
+
+    redacted_text, logs = engine.redact(text=text, context=context)
+
+    assert "25 days of paid annual leave" in redacted_text
+    assert "five unused days" in redacted_text
+    assert "31 March" in redacted_text
+    assert "up to three days per week" in redacted_text
+    assert "once every three years" in redacted_text
+    assert "Bereavement leave: five days" in redacted_text
+    assert "1990-04-17" not in redacted_text
+    assert "12/05/2026" not in redacted_text
+    assert "<DATE_1>" in redacted_text
+    assert "<PERSON_1>" in redacted_text
+    assert {entry.entity_type for entry in logs} == {
+        "PERSON",
+        "DATE_OF_BIRTH",
+        "DATE_TIME",
+    }
+
+
 def test_placeholder_determinism_and_scoping() -> None:
     """Verify identical entities reuse the same placeholder, while distinct contexts reset."""
     engine = RedactionEngine()

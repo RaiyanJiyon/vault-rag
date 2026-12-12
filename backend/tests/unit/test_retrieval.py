@@ -83,11 +83,10 @@ async def test_hybrid_rrf_scoring(mock_dependencies: tuple[MagicMock, AsyncMock,
     retriever = RetrieverService(qdrant=qdrant, es=es, embedder=embedder)
     results = await retriever.retrieve_hybrid("test query", top_k=3, rrf_k=60)
 
-    assert len(results) == 3
+    assert len(results) == 2
     # c1 and c2 appear in both and have identical ranks (1+2 and 2+1)
     # c1 score: 1/(60+1) + 1/(60+2) = 1/61 + 1/62 = 0.01639 + 0.01613 = 0.03252
-    # c3 is only in one: 1/(60+3) = 1/63 = 0.01587
+    # c3 is only in one: 1/(60+3) = 1/63 = 0.01587, so it falls below
+    # the 60% relative relevance cutoff and is not returned as a citation.
     top_ids = {results[0].chunk_id, results[1].chunk_id}
     assert top_ids == {"c1", "c2"}
-    assert results[2].chunk_id == "c3"
-    assert results[0].score > results[2].score

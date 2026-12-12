@@ -464,7 +464,7 @@ export function Chat() {
                           <div className="chat-answer-meta">
                             {msg.confidenceScore != null && (
                               <Badge variant="secondary">
-                                Confidence {msg.confidenceScore}%
+                                Query coverage {msg.confidenceScore}%
                               </Badge>
                             )}
                             {msg.latencyMs != null && (

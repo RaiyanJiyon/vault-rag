@@ -1,3 +1,4 @@
+import re
 from decimal import Decimal
 
 from presidio_analyzer import AnalyzerEngine, RecognizerRegistry, RecognizerResult
@@ -8,6 +9,15 @@ from app.services.redaction.placeholder import (
     RedactionLogEntry,
 )
 from app.services.redaction.recognizers import CUSTOM_RECOGNIZERS
+
+_NON_PERSON_TERMS = {"bereavement"}
+_POLICY_DATE_CONTEXT = re.compile(
+    r"\b(?:annual leave|sick leave|parental leave|bereavement leave|"
+    r"carry(?:ing)? over|carried over|remote(?:ly)?|home office allowance|"
+    r"core working hours|working hours|calendar year|per week|days per week|"
+    r"used by|next year)\b",
+    re.IGNORECASE,
+)
 
 
 def _resolve_overlaps(results: list[RecognizerResult]) -> list[RecognizerResult]:
@@ -45,6 +55,7 @@ class RedactionEngine:
             registry.add_recognizer(recognizer)
 
         self.analyzer = AnalyzerEngine(registry=registry)
+        self.entities = self.analyzer.get_supported_entities(language="en")
 
     def redact(
         self,
@@ -62,8 +73,31 @@ class RedactionEngine:
         results = self.analyzer.analyze(
             text=text,
             language="en",
+            entities=self.entities,
             score_threshold=self.confidence_threshold,
         )
+
+        # Preserve dates and durations only when they are part of recognizable policy
+        # language. Keep general date redaction active for unrelated personal dates.
+        filtered_results: list[RecognizerResult] = []
+        for result in results:
+            if result.entity_type == "DATE_TIME":
+                context_start = max(0, result.start - 60)
+                context_end = min(len(text), result.end + 60)
+                if _POLICY_DATE_CONTEXT.search(text[context_start:context_end]):
+                    continue
+
+            # Presidio's general PERSON NER can mistake policy headings for names.
+            if (
+                result.entity_type == "PERSON"
+                and text[result.start : result.end].strip().casefold()
+                in _NON_PERSON_TERMS
+            ):
+                continue
+
+            filtered_results.append(result)
+
+        results = filtered_results
 
         if not results:
             return text, []

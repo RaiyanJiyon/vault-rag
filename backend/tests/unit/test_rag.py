@@ -3,9 +3,10 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from app.services.rag.answer_validation import find_unsupported_quantities
 from app.services.rag.confidence import calculate_confidence_score
 from app.services.rag.pipeline import RAGPipeline
-from app.services.rag.prompt import build_rag_prompt
+from app.services.rag.prompt import SYSTEM_PROMPT, build_rag_prompt
 from app.services.retrieval.retriever import RetrievedChunk
 
 
@@ -54,6 +55,143 @@ def test_build_rag_prompt_structure() -> None:
     assert "Remote work policy allows 2 days from home." in prompt
     assert "Page 3" in prompt
     assert "User Question: Can I work from home?" in prompt
+
+
+def test_prompt_preserves_source_quantities_and_hides_internal_source_labels() -> None:
+    assert "Preserve every number, date, duration, and unit exactly as stated" in SYSTEM_PROMPT
+    assert "three years is not three months" in SYSTEM_PROMPT
+    assert "Never repeat them or guess the hidden value" in SYSTEM_PROMPT
+    assert "Do not include internal source labels such as `Source [1]`" in SYSTEM_PROMPT
+
+
+def test_quantity_validation_catches_wrong_value_and_cross_fact_unit() -> None:
+    chunks = [
+        RetrievedChunk(
+            chunk_id="remote",
+            document_id="d1",
+            chunk_index=0,
+            text=(
+                "Eligible roles may work remotely up to three days per week. "
+                "A home office allowance of 400 USD is provided once every three years."
+            ),
+            score=0.9,
+        ),
+        RetrievedChunk(
+            chunk_id="pension",
+            document_id="d2",
+            chunk_index=1,
+            text="Employees become eligible for pension matching after completing three months of service.",
+            score=0.7,
+        ),
+    ]
+
+    wrong_number = (
+        "Eligible roles may work remotely up to three days per week. "
+        "A home office allowance of 400 USD is provided once every 32 days."
+    )
+    wrong_fact_unit = "A home office allowance of 400 USD is provided once every three months."
+
+    assert find_unsupported_quantities(wrong_number, chunks) == ["32 days"]
+    assert find_unsupported_quantities(wrong_fact_unit, chunks) == ["three months"]
+
+
+def test_quantity_validation_accepts_supported_quantities_and_rejects_placeholders() -> None:
+    chunks = [
+        RetrievedChunk(
+            chunk_id="remote",
+            document_id="d1",
+            chunk_index=0,
+            text=(
+                "Eligible roles may work remotely up to three days per week. "
+                "A home office allowance of 400 USD is provided once every three years."
+            ),
+            score=0.9,
+        )
+    ]
+
+    supported = (
+        "Eligible roles may work remotely up to 3 days per week. "
+        "A home office allowance of $400 is provided once every 3 years."
+    )
+
+    assert find_unsupported_quantities(supported, chunks) == []
+    assert find_unsupported_quantities("The limit is <DATE_2>.", chunks) == ["redaction placeholder"]
+
+
+@pytest.mark.asyncio
+async def test_pipeline_retries_unsupported_quantity_and_removes_inline_sources() -> None:
+    doc_id = uuid.uuid4()
+    chunks = [
+        RetrievedChunk(
+            chunk_id="remote",
+            document_id=str(doc_id),
+            chunk_index=0,
+            text=(
+                "Eligible roles may work remotely up to three days per week. "
+                "A home office allowance of 400 USD is provided once every three years."
+            ),
+            score=0.9,
+        ),
+        RetrievedChunk(
+            chunk_id="pension",
+            document_id=str(doc_id),
+            chunk_index=1,
+            text="Employees become eligible for pension matching after completing three months of service.",
+            score=0.7,
+        ),
+    ]
+    mock_retriever = AsyncMock()
+    mock_retriever.retrieve_hybrid.return_value = chunks
+    mock_llm = AsyncMock()
+    mock_llm.generate.side_effect = [
+        "A home office allowance of 400 USD is provided once every three months.",
+        "A home office allowance of 400 USD is provided once every three years. Supported by Source [1].",
+    ]
+    mock_db = AsyncMock()
+    mock_result = MagicMock()
+    mock_result.all.return_value = [(doc_id, "employee_handbook.txt")]
+    mock_db.execute.return_value = mock_result
+
+    result = await RAGPipeline(retriever=mock_retriever, llm=mock_llm).execute(
+        query="How often is the home office allowance provided?",
+        db=mock_db,
+    )
+
+    assert mock_llm.generate.await_count == 2
+    assert "three years" in result.answer
+    assert "three months" not in result.answer
+    assert "Source [1]" not in result.answer
+
+
+@pytest.mark.asyncio
+async def test_pipeline_falls_back_when_retry_still_has_unsupported_quantity() -> None:
+    doc_id = uuid.uuid4()
+    chunk = RetrievedChunk(
+        chunk_id="remote",
+        document_id=str(doc_id),
+        chunk_index=0,
+        text="A home office allowance of 400 USD is provided once every three years.",
+        score=0.9,
+    )
+    mock_retriever = AsyncMock()
+    mock_retriever.retrieve_hybrid.return_value = [chunk]
+    mock_llm = AsyncMock()
+    mock_llm.generate.side_effect = [
+        "The allowance is provided every 32 days.",
+        "The allowance is provided every 32 days.",
+    ]
+    mock_db = AsyncMock()
+    mock_result = MagicMock()
+    mock_result.all.return_value = [(doc_id, "employee_handbook.txt")]
+    mock_db.execute.return_value = mock_result
+
+    result = await RAGPipeline(retriever=mock_retriever, llm=mock_llm).execute(
+        query="How often is the home office allowance provided?",
+        db=mock_db,
+    )
+
+    assert result.answer == "I cannot find sufficient information in the available documents to answer this question."
+    assert mock_llm.generate.await_count == 2
 
 
 @pytest.mark.asyncio
