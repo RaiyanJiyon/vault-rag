@@ -35,8 +35,13 @@ SALARY_PATTERNS = [
         score=0.85,
     ),
     Pattern(
+        name="salary_currency_shorthand_k",
+        regex=r"(?i)(?:\$|€|£|\b(?:USD|EUR|GBP)\s*)[0-9]{2,3}(?:\.[0-9]+)?\s*k(?:/yr|/year)?\b",
+        score=0.85,
+    ),
+    Pattern(
         name="salary_verbal_phrase",
-        regex=r"(?i)\b(?:salary|compensation|earns|base\s+pay|annual\s+pay|bonus|remuneration|total\s+comp(?:ensation)?)\s*(?:of|is|:)?\s*(?:\$|€|£)?\s*(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{3,})(?:\.[0-9]{2})?(?:\s*(?:k|k/yr|per\s+year))?\b",
+        regex=r"(?i)\b(?:salary|compensation|earns|base\s+pay|annual\s+pay|bonus|remuneration|total\s+comp(?:ensation)?)\s*(?:of|is|:)?\s*(?:\$|€|£)?\s*(?:(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{3,})(?:\.[0-9]{2})?(?:\s*(?:k|k/yr|per\s+year))?|[0-9]{2,3}(?:\.[0-9]+)?\s*k(?:/yr|/year)?)\b",
         score=0.90,
     ),
     Pattern(
@@ -167,6 +172,55 @@ email_recognizer = PatternRecognizer(
     name="EnterpriseEmailRecognizer",
 )
 
+# 9. Disciplinary Records Recognizer
+DISCIPLINARY_PATTERNS = [
+    Pattern(
+        name="disciplinary_record_explicit",
+        regex=r"(?i)\b(?:disciplinary\s+(?:action|record|warning|notice|suspension)|written\s+warning|final\s+(?:written\s+)?warning|performance\s+improvement\s+plan|pip\s+status)\s*(?:of|is|:|-)?\s*[A-Za-z0-9][A-Za-z0-9\s,;-]{2,60}\b",
+        score=0.85,
+    ),
+    Pattern(
+        name="disciplinary_action_phrase",
+        regex=r"(?i)\b(?:written\s+warning|final\s+written\s+warning|disciplinary\s+(?:suspension|record|action)|placed\s+on\s+(?:a\s+)?pip)\b",
+        score=0.85,
+    ),
+]
+
+disciplinary_recognizer = PatternRecognizer(
+    supported_entity="DISCIPLINARY_RECORD",
+    patterns=DISCIPLINARY_PATTERNS,
+    name="DisciplinaryRecordRecognizer",
+)
+
+# 10. Context-anchored Passport & Driver's License Recognizers
+PASSPORT_PATTERNS = [
+    Pattern(
+        name="passport_explicit",
+        regex=r"(?i)\bpassport\s*(?:no\.?|number|#)\s*:?\s*[A-Z0-9-]{6,15}\b",
+        score=0.85,
+    ),
+]
+
+passport_recognizer = PatternRecognizer(
+    supported_entity="US_PASSPORT",
+    patterns=PASSPORT_PATTERNS,
+    name="HighConfidencePassportRecognizer",
+)
+
+DRIVERS_LICENSE_PATTERNS = [
+    Pattern(
+        name="drivers_license_explicit",
+        regex=r"(?i)\bdriver'?s?\s+licen[cs]e\s*(?:no\.?|number|#)\s*:?\s*[A-Z0-9-]{6,18}\b",
+        score=0.85,
+    ),
+]
+
+drivers_license_recognizer = PatternRecognizer(
+    supported_entity="US_DRIVER_LICENSE",
+    patterns=DRIVERS_LICENSE_PATTERNS,
+    name="HighConfidenceDriversLicenseRecognizer",
+)
+
 CUSTOM_RECOGNIZERS = [
     date_of_birth_recognizer,
     salary_recognizer,
@@ -177,4 +231,7 @@ CUSTOM_RECOGNIZERS = [
     ssn_recognizer,
     medical_recognizer,
     email_recognizer,
+    disciplinary_recognizer,
+    passport_recognizer,
+    drivers_license_recognizer,
 ]

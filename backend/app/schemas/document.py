@@ -32,3 +32,19 @@ class DocumentListResponse(BaseModel):
     page: int = Field(ge=1)
     page_size: int = Field(ge=1)
     items: list[DocumentResponse]
+
+
+class DocumentChunkItem(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    chunk_index: int = Field(ge=0)
+    text_redacted: str
+    page_number: int | None = None
+    section: str | None = None
+    token_count: int | None = None
+
+
+class DocumentChunksResponse(BaseModel):
+    document_id: uuid.UUID
+    chunks: list[DocumentChunkItem]

@@ -15,7 +15,7 @@ from app.services.guardrails import (
     contains_sensitive_leak,
     sensitive_query_guard,
 )
-from app.services.rag.answer_validation import find_unsupported_quantities, strip_inline_source_references
+from app.services.rag.answer_validation import generate_grounded_answer
 from app.services.rag.confidence import calculate_confidence_score
 from app.services.rag.llm import OllamaService, ollama_service
 from app.services.rag.prompt import build_rag_prompt
@@ -23,7 +23,6 @@ from app.services.retrieval import RetrievalStrategy, RetrievedChunk, RetrieverS
 
 INSUFFICIENT_CONTEXT_ANSWER = "I cannot find sufficient information in the available documents to answer this question."
 logger = logging.getLogger(__name__)
-
 
 
 @dataclass(slots=True)
@@ -190,31 +189,14 @@ class RAGPipeline:
         # 4. Confidence scoring (S4-07)
         confidence = calculate_confidence_score(query=query, chunks=chunks)
 
-        # 5. LLM Inference (S4-04)
+        # 5. LLM Inference (S4-04) with quantity/placeholder grounding validation
         prompt = build_rag_prompt(query=query, chunks=chunks)
         llm_start = time.perf_counter()
-        answer = await self.llm.generate(prompt=prompt)
-        unsupported_quantities = find_unsupported_quantities(answer, chunks)
-        if unsupported_quantities:
-            logger.warning(
-                "Generated answer contains unsupported quantities; retrying with stricter grounding"
-            )
-            correction_prompt = (
-                f"{prompt}\n\n"
-                "Correction required: Re-read the excerpts and answer again. Preserve each "
-                "number and its unit exactly as attached to the same fact in the source. "
-                "Do not combine quantities from separate facts. Omit any quantity that "
-                "cannot be verified directly. Do not include source labels or redaction placeholders."
-            )
-            answer = await self.llm.generate(prompt=correction_prompt)
-            unsupported_quantities = find_unsupported_quantities(answer, chunks)
-            if unsupported_quantities:
-                logger.error(
-                    "Corrected answer still contains unsupported quantities; using safe fallback"
-                )
-                answer = INSUFFICIENT_CONTEXT_ANSWER
-
-        answer = strip_inline_source_references(answer)
+        answer = await generate_grounded_answer(
+            generate=lambda p: self.llm.generate(prompt=p),
+            prompt=prompt,
+            chunks=chunks,
+        )
         llm_latency_ms = round((time.perf_counter() - llm_start) * 1000)
         total_latency_ms = round((time.perf_counter() - start_time) * 1000)
 

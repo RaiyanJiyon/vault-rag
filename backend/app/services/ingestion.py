@@ -6,11 +6,13 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.database import AsyncSessionLocal
 from app.core.metrics import metrics
 from app.models.chunk import Chunk
 from app.models.document import Document
 from app.models.redaction_log import RedactionLog
+from app.services.audit import AuditAction, AuditEventData, record_audit_event
 from app.services.chunking import chunk_segments
 from app.services.extractors import get_extractor
 from app.services.extractors.base import ExtractedSegment
@@ -18,7 +20,7 @@ from app.services.indexing import elasticsearch_service, embedding_service, qdra
 from app.services.redaction import DocumentRedactionContext, RedactionLogEntry, redaction_engine
 
 logger = logging.getLogger(__name__)
-UPLOAD_DIR = Path("uploads")
+UPLOAD_DIR = settings.upload_dir
 
 
 def _sanitize_ingestion_error(err: Exception) -> str:
@@ -70,6 +72,8 @@ def _redact_segments(
             clean_section = seg.section.replace("\x00", "").strip()
             if clean_section:
                 redacted_section, section_logs = redaction_engine.redact(text=clean_section, context=context)
+                for s_entry in section_logs:
+                    s_entry.in_section = True
                 logs.extend(section_logs)
 
         seg_idx = len(redacted_segments)
@@ -99,12 +103,13 @@ def _map_redaction_logs(
 
         for entry in entries:
             matched_chunk_id = fallback_chunk_id
-            for ch in seg_chunks:
-                c_start = ch.char_start if ch.char_start is not None else 0
-                c_end = ch.char_end if ch.char_end is not None else 0
-                if c_start <= entry.redacted_start < c_end:
-                    matched_chunk_id = ch.id
-                    break
+            if not entry.in_section:
+                for ch in seg_chunks:
+                    c_start = ch.char_start if ch.char_start is not None else 0
+                    c_end = ch.char_end if ch.char_end is not None else 0
+                    if c_start <= entry.redacted_start < c_end:
+                        matched_chunk_id = ch.id
+                        break
 
             db_logs.append(
                 RedactionLog(
@@ -113,8 +118,8 @@ def _map_redaction_logs(
                     entity_type=entry.entity_type,
                     placeholder=entry.placeholder,
                     confidence_score=entry.confidence_score,
-                    start_char=entry.start_char,
-                    end_char=entry.end_char,
+                    start_char=None if entry.in_section else entry.start_char,
+                    end_char=None if entry.in_section else entry.end_char,
                 )
             )
     return db_logs
@@ -204,6 +209,16 @@ async def _mark_failed(document_id: uuid.UUID, error: Exception, db: AsyncSessio
         if document is not None:
             document.status = "failed"
             document.error_message = safe_message
+            await record_audit_event(
+                db=db,
+                event_data=AuditEventData(
+                    action_type=AuditAction.DOCUMENT_FAILED,
+                    actor_id=document.uploader_id,
+                    request_metadata={"document_id": str(document.id), "filename": document.original_name},
+                    success=False,
+                    error_detail=safe_message,
+                ),
+            )
             await db.commit()
     except Exception:
         async with AsyncSessionLocal() as fallback_db:
@@ -213,6 +228,16 @@ async def _mark_failed(document_id: uuid.UUID, error: Exception, db: AsyncSessio
             if document is not None:
                 document.status = "failed"
                 document.error_message = safe_message
+                await record_audit_event(
+                    db=fallback_db,
+                    event_data=AuditEventData(
+                        action_type=AuditAction.DOCUMENT_FAILED,
+                        actor_id=document.uploader_id,
+                        request_metadata={"document_id": str(document.id), "filename": document.original_name},
+                        success=False,
+                        error_detail=safe_message,
+                    ),
+                )
                 await fallback_db.commit()
 
 
@@ -264,6 +289,17 @@ async def ingest_document(
         fresh_doc.status = "indexed"
         fresh_doc.chunk_count = len(db_chunks)
         fresh_doc.error_message = None
+
+        await record_audit_event(
+            db=db,
+            event_data=AuditEventData(
+                action_type=AuditAction.DOCUMENT_INDEXED,
+                actor_id=fresh_doc.uploader_id,
+                request_metadata={"document_id": str(fresh_doc.id), "filename": fresh_doc.original_name, "department": department},
+                response_metadata={"chunk_count": len(db_chunks), "redaction_count": len(db_logs)},
+                success=True,
+            ),
+        )
 
         await db.commit()
         await db.refresh(fresh_doc)

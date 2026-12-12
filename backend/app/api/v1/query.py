@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 import time
 import uuid
 from collections.abc import AsyncIterator
@@ -15,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.dependencies import CurrentUser
+from app.core.metrics import metrics
 from app.core.permissions import get_allowed_departments
 from app.core.rate_limit import query_rate_limiter
 from app.models.conversation import Conversation, ConversationMessage
@@ -31,6 +33,12 @@ from app.services.rag import (
     calculate_confidence_score,
     ollama_service,
     rag_pipeline,
+)
+from app.services.rag.answer_validation import (
+    contains_redaction_placeholder,
+    find_unsupported_quantities,
+    generate_grounded_answer,
+    strip_inline_source_references,
 )
 from app.services.rag.pipeline import INSUFFICIENT_CONTEXT_ANSWER, resolve_authorized_documents
 from app.services.retrieval import retriever_service
@@ -120,10 +128,15 @@ async def _record_stream_response(
     await db.commit()
 
 
+_STREAM_SENTENCE_BREAK_RE = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9])|[\r\n]+")
+
+
 async def _record_conversation_message(
     db: AsyncSession,
     conversation: Conversation | None,
     message: _ConversationMessagePayload,
+    *,
+    commit: bool = True,
 ) -> None:
     if conversation is None:
         return
@@ -140,7 +153,10 @@ async def _record_conversation_message(
         )
     )
     conversation.updated_at = datetime.now(UTC)
-    await db.commit()
+    if commit:
+        await db.commit()
+    else:
+        await db.flush()
 
 
 async def _prepare_conversation(
@@ -200,7 +216,7 @@ async def _prepare_conversation(
             delete(ConversationMessage).where(
                 ConversationMessage.conversation_id == conversation.id,
                 tuple_(ConversationMessage.created_at, ConversationMessage.id) > tuple_(target_message.created_at, target_message.id),
-               )
+            )
         )
         await db.flush()
         return conversation
@@ -211,6 +227,7 @@ async def _prepare_conversation(
         db,
         conversation,
         _ConversationMessagePayload(role="user", content=safe_query),
+        commit=False,
     )
     return conversation
 
@@ -290,8 +307,6 @@ async def submit_query(
         ),
         request=request,
     )
-    await db.commit()
-
     if conversation is not None:
         await _record_conversation_message(
             db,
@@ -314,7 +329,9 @@ async def submit_query(
                 is_refusal=result.is_refusal,
                 refusal_reason=result.refusal_reason,
             ),
+            commit=False,
         )
+    await db.commit()
 
     return QueryResponse(
         query_id=result.query_id,
@@ -337,6 +354,225 @@ async def submit_query(
     )
 
 
+@dataclass(slots=True)
+class _StreamContext:
+    query_id: str
+    query: str
+    strategy: str
+    start_time: float
+    request: Request
+    current_user: CurrentUser
+    db: AsyncSession
+    conversation: Conversation | None
+
+
+async def _emit_stream_refusal(
+    ctx: _StreamContext,
+    *,
+    answer: str,
+    refusal_reason: str | None,
+    outcome: str,
+) -> AsyncIterator[str]:
+    elapsed = time.perf_counter() - ctx.start_time
+    total_latency_ms = round(elapsed * 1000)
+    metrics.rag_queries_total.inc(strategy=ctx.strategy, outcome=outcome)
+    metrics.rag_query_duration_seconds.observe(elapsed, strategy=ctx.strategy)
+    await _record_stream_response(
+        ctx.db,
+        ctx.request,
+        ctx.current_user,
+        _StreamAuditPayload(
+            query_id=ctx.query_id,
+            confidence_score=None,
+            is_refusal=True,
+            refusal_reason=refusal_reason,
+        ),
+    )
+    await _record_conversation_message(
+        ctx.db,
+        ctx.conversation,
+        _ConversationMessagePayload(
+            role="assistant",
+            content=answer,
+            is_refusal=True,
+            refusal_reason=refusal_reason,
+            latency_ms=total_latency_ms,
+        ),
+    )
+    refusal_data = json.dumps(
+        {
+            "query_id": ctx.query_id,
+            "answer": answer,
+            "refusal_reason": refusal_reason,
+            "is_refusal": True,
+        }
+    )
+    yield f"event: refusal\ndata: {refusal_data}\n\n"
+    yield f"event: done\ndata: {json.dumps({'finish_reason': 'refusal', 'latency_ms': max(1, total_latency_ms)})}\n\n"
+
+
+async def _emit_insufficient_context(
+    ctx: _StreamContext,
+    metadata_event: str,
+) -> AsyncIterator[str]:
+    yield f"event: metadata\ndata: {metadata_event}\n\n"
+    yield f"event: token\ndata: {json.dumps({'token': INSUFFICIENT_CONTEXT_ANSWER})}\n\n"
+    elapsed = time.perf_counter() - ctx.start_time
+    total_latency_ms = round(elapsed * 1000)
+    metrics.rag_queries_total.inc(strategy=ctx.strategy, outcome="insufficient_context")
+    metrics.rag_query_duration_seconds.observe(elapsed, strategy=ctx.strategy)
+    await _record_stream_response(
+        ctx.db,
+        ctx.request,
+        ctx.current_user,
+        _StreamAuditPayload(query_id=ctx.query_id, confidence_score=0, is_refusal=False),
+    )
+    await _record_conversation_message(
+        ctx.db,
+        ctx.conversation,
+        _ConversationMessagePayload(
+            role="assistant",
+            content=INSUFFICIENT_CONTEXT_ANSWER,
+            confidence_score=0,
+            latency_ms=total_latency_ms,
+        ),
+    )
+    yield f"event: done\ndata: {json.dumps({'finish_reason': 'stop', 'latency_ms': total_latency_ms})}\n\n"
+
+
+async def _validate_stream_segment(
+    segment: str,
+    *,
+    prompt: str,
+    chunks: list[RetrievedChunk],
+    metadata_sent: bool,
+    query_id: str,
+) -> tuple[str | None, bool]:
+    """Validate and clean a completed stream sentence before sending it to the client."""
+    if contains_sensitive_leak(segment) or contains_redaction_placeholder(segment):
+        return None, True
+
+    cleaned = strip_inline_source_references(segment)
+    if not cleaned:
+        return None, False
+
+    if find_unsupported_quantities(cleaned, chunks):
+        if not metadata_sent:
+            corrected = await generate_grounded_answer(
+                generate=lambda p: ollama_service.generate(prompt=p),
+                prompt=prompt,
+                chunks=chunks,
+                initial_answer=cleaned,
+            )
+            if contains_sensitive_leak(corrected) or contains_redaction_placeholder(corrected):
+                return None, True
+            return corrected, False
+        logger.warning("Dropping stream segment with unsupported quantity for query %s", query_id)
+        return None, False
+
+    return cleaned, False
+
+
+async def _stream_rag_answer(
+    ctx: _StreamContext,
+    chunks: list[RetrievedChunk],
+    sources_payload: list[dict[str, Any]],
+    confidence: int,
+    metadata_event: str,
+) -> AsyncIterator[str]:
+    prompt = build_rag_prompt(ctx.query, chunks)
+    buffer = ""
+    emitted_parts: list[str] = []
+    metadata_sent = False
+    leaked = False
+
+    async def _flush_segment(segment: str) -> AsyncIterator[str]:
+        nonlocal metadata_sent, leaked
+        cleaned, seg_leaked = await _validate_stream_segment(
+            segment,
+            prompt=prompt,
+            chunks=chunks,
+            metadata_sent=metadata_sent,
+            query_id=ctx.query_id,
+        )
+        if seg_leaked:
+            leaked = True
+            return
+        if not cleaned:
+            return
+        if not metadata_sent:
+            metadata_sent = True
+            yield f"event: metadata\ndata: {metadata_event}\n\n"
+        prefix = " " if emitted_parts and not emitted_parts[-1].endswith((" ", "\n")) else ""
+        out_text = f"{prefix}{cleaned}"
+        emitted_parts.append(out_text)
+        yield f"event: token\ndata: {json.dumps({'token': out_text})}\n\n"
+
+    async for token in ollama_service.generate_stream(prompt):
+        buffer += token
+        while match := _STREAM_SENTENCE_BREAK_RE.search(buffer):
+            completed = buffer[: match.start()].strip()
+            buffer = buffer[match.end() :]
+            if completed:
+                async for sse_event in _flush_segment(completed):
+                    yield sse_event
+                if leaked:
+                    break
+        if leaked:
+            break
+
+    if not leaked and buffer.strip():
+        async for sse_event in _flush_segment(buffer.strip()):
+            yield sse_event
+
+    full_answer = "".join(emitted_parts).strip()
+    if leaked or contains_sensitive_leak(full_answer):
+        async for sse_event in _emit_stream_refusal(
+            ctx,
+            answer=DEFAULT_REFUSAL_MESSAGE,
+            refusal_reason=REFUSAL_REASON_SENSITIVE,
+            outcome="refusal_output",
+        ):
+            yield sse_event
+        return
+
+    if not full_answer:
+        if not metadata_sent:
+            yield f"event: metadata\ndata: {metadata_event}\n\n"
+        full_answer = INSUFFICIENT_CONTEXT_ANSWER
+        yield f"event: token\ndata: {json.dumps({'token': full_answer})}\n\n"
+
+    elapsed = time.perf_counter() - ctx.start_time
+    total_latency_ms = round(elapsed * 1000)
+    metrics.rag_queries_total.inc(strategy=ctx.strategy, outcome="answered")
+    metrics.rag_query_duration_seconds.observe(elapsed, strategy=ctx.strategy)
+    source_refs = [{"document_id": s["document_id"], "chunk_index": s["chunk_index"]} for s in sources_payload]
+    await _record_stream_response(
+        ctx.db,
+        ctx.request,
+        ctx.current_user,
+        _StreamAuditPayload(
+            query_id=ctx.query_id,
+            confidence_score=confidence,
+            is_refusal=False,
+            source_refs=source_refs,
+        ),
+    )
+    await _record_conversation_message(
+        ctx.db,
+        ctx.conversation,
+        _ConversationMessagePayload(
+            role="assistant",
+            content=full_answer,
+            sources=sources_payload,
+            confidence_score=confidence,
+            is_refusal=False,
+            latency_ms=total_latency_ms,
+        ),
+    )
+    yield f"event: done\ndata: {json.dumps({'finish_reason': 'stop', 'latency_ms': total_latency_ms})}\n\n"
+
+
 @router.post(
     "/stream",
     status_code=status.HTTP_200_OK,
@@ -356,10 +592,8 @@ async def submit_query_stream(
 
     pre_guard = sensitive_query_guard.evaluate(payload.query)
     logged_query = "[REDACTED_SENSITIVE_QUERY]" if pre_guard.is_sensitive else payload.query
-
     conversation = await _prepare_conversation(payload, current_user, db, allowed_departments, pre_guard.is_sensitive)
 
-    # Record QUERY_SUBMITTED
     await record_audit_event(
         db=db,
         event_data=AuditEventData(
@@ -377,57 +611,31 @@ async def submit_query_stream(
     )
     await db.commit()
 
+    ctx = _StreamContext(
+        query_id=query_id,
+        query=payload.query,
+        strategy=payload.options.retrieval_strategy,
+        start_time=start_time,
+        request=request,
+        current_user=current_user,
+        db=db,
+        conversation=conversation,
+    )
+
     async def event_generator() -> AsyncIterator[str]:
-        # 1. Input Guardrail check
         if pre_guard.is_sensitive:
-            refusal_msg = pre_guard.refusal_message or DEFAULT_REFUSAL_MESSAGE
-            refusal_data = json.dumps(
-                {
-                    "query_id": query_id,
-                    "answer": refusal_msg,
-                    "refusal_reason": pre_guard.refusal_reason,
-                    "is_refusal": True,
-                }
-            )
-            await _record_stream_response(
-                db,
-                request,
-                current_user,
-                _StreamAuditPayload(
-                    query_id=query_id,
-                    confidence_score=None,
-                    is_refusal=True,
-                    refusal_reason=pre_guard.refusal_reason,
-                ),
-            )
-            await _record_conversation_message(
-                db,
-                conversation,
-                _ConversationMessagePayload(
-                    role="assistant",
-                    content=refusal_msg,
-                    is_refusal=True,
-                    refusal_reason=pre_guard.refusal_reason,
-                    latency_ms=round((time.perf_counter() - start_time) * 1000),
-                ),
-            )
-            yield f"event: refusal\ndata: {refusal_data}\n\n"
-            yield f"event: done\ndata: {json.dumps({'finish_reason': 'refusal', 'latency_ms': 1})}\n\n"
+            async for sse_event in _emit_stream_refusal(
+                ctx,
+                answer=pre_guard.refusal_message or DEFAULT_REFUSAL_MESSAGE,
+                refusal_reason=pre_guard.refusal_reason,
+                outcome="refusal_input",
+            ):
+                yield sse_event
             return
 
         try:
-            # 2. RBAC-scoped Retrieval & authorized document resolution
-            raw_chunks = await _retrieve_by_strategy(
-                payload.query,
-                payload.options.retrieval_strategy,
-                payload.options.top_k,
-                allowed_departments,
-            )
-            chunks, doc_filename_map = await resolve_authorized_documents(
-                raw_chunks,
-                db=db,
-                allowed_departments=allowed_departments,
-            )
+            raw_chunks = await _retrieve_by_strategy(ctx.query, ctx.strategy, payload.options.top_k, allowed_departments)
+            chunks, doc_filename_map = await resolve_authorized_documents(raw_chunks, db=db, allowed_departments=allowed_departments)
 
             sources_payload = [
                 {
@@ -440,8 +648,7 @@ async def submit_query_stream(
                 }
                 for c in chunks
             ]
-            confidence = calculate_confidence_score(payload.query, chunks)
-
+            confidence = calculate_confidence_score(ctx.query, chunks)
             metadata_event = json.dumps(
                 {
                     "query_id": query_id,
@@ -450,83 +657,14 @@ async def submit_query_stream(
                     "is_refusal": False,
                 }
             )
-            yield f"event: metadata\ndata: {metadata_event}\n\n"
 
-            # Short-circuit without invoking LLM if no authorized context exists
             if not chunks:
-                yield f"event: token\ndata: {json.dumps({'token': INSUFFICIENT_CONTEXT_ANSWER})}\n\n"
-                total_latency_ms = round((time.perf_counter() - start_time) * 1000)
-                await _record_stream_response(
-                    db,
-                    request,
-                    current_user,
-                    _StreamAuditPayload(
-                        query_id=query_id,
-                        confidence_score=0,
-                        is_refusal=False,
-                    ),
-                )
-                await _record_conversation_message(
-                    db,
-                    conversation,
-                    _ConversationMessagePayload(
-                        role="assistant",
-                        content=INSUFFICIENT_CONTEXT_ANSWER,
-                        confidence_score=0,
-                        latency_ms=total_latency_ms,
-                    ),
-                )
-                yield f"event: done\ndata: {json.dumps({'finish_reason': 'stop', 'latency_ms': total_latency_ms})}\n\n"
+                async for sse_event in _emit_insufficient_context(ctx, metadata_event):
+                    yield sse_event
                 return
 
-            # 4. Stream LLM tokens
-            prompt = build_rag_prompt(payload.query, chunks)
-            full_answer_parts: list[str] = []
-            async for token in ollama_service.generate_stream(prompt):
-                full_answer_parts.append(token)
-                yield f"event: token\ndata: {json.dumps({'token': token})}\n\n"
-
-            full_answer = "".join(full_answer_parts)
-            leaked = contains_sensitive_leak(full_answer)
-            if leaked:
-                refusal_data = json.dumps(
-                    {
-                        "query_id": query_id,
-                        "answer": DEFAULT_REFUSAL_MESSAGE,
-                        "refusal_reason": REFUSAL_REASON_SENSITIVE,
-                        "is_refusal": True,
-                    }
-                )
-                yield f"event: refusal\ndata: {refusal_data}\n\n"
-
-            total_latency_ms = round((time.perf_counter() - start_time) * 1000)
-            source_refs = [] if leaked else [{"document_id": s["document_id"], "chunk_index": s["chunk_index"]} for s in sources_payload]
-            await _record_stream_response(
-                db,
-                request,
-                current_user,
-                _StreamAuditPayload(
-                    query_id=query_id,
-                    confidence_score=None if leaked else confidence,
-                    is_refusal=leaked,
-                    refusal_reason=REFUSAL_REASON_SENSITIVE if leaked else None,
-                    source_refs=source_refs,
-                ),
-            )
-            await _record_conversation_message(
-                db,
-                conversation,
-                _ConversationMessagePayload(
-                    role="assistant",
-                    content=DEFAULT_REFUSAL_MESSAGE if leaked else full_answer,
-                    sources=[] if leaked else sources_payload,
-                    confidence_score=None if leaked else confidence,
-                    is_refusal=leaked,
-                    refusal_reason=REFUSAL_REASON_SENSITIVE if leaked else None,
-                    latency_ms=total_latency_ms,
-                ),
-            )
-            yield f"event: done\ndata: {json.dumps({'finish_reason': 'refusal' if leaked else 'stop', 'latency_ms': total_latency_ms})}\n\n"
+            async for sse_event in _stream_rag_answer(ctx, chunks, sources_payload, confidence, metadata_event):
+                yield sse_event
         except Exception as err:
             logger.exception("Streaming RAG error for query %s: %s", query_id, err)
             yield f"event: error\ndata: {json.dumps({'detail': 'Streaming generation failed'})}\n\n"

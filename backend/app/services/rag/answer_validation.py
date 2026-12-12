@@ -45,9 +45,7 @@ for _tens in _TENS:
     for _ones in list(_ONES)[1:10]:
         _NUMBER_WORDS.extend((f"{_tens}-{_ones}", f"{_tens} {_ones}"))
 
-_NUMBER_PATTERN = "|".join(
-    re.escape(word) for word in sorted(_NUMBER_WORDS, key=len, reverse=True)
-)
+_NUMBER_PATTERN = "|".join(re.escape(word) for word in sorted(_NUMBER_WORDS, key=len, reverse=True))
 _QUANTITY_RE = re.compile(
     rf"(?<![\w.])(?P<number>\d+(?:,\d{{3}})*(?:\.\d+)?|{_NUMBER_PATTERN})"
     r"\s+(?P<unit>days?\s+per\s+weeks?|hours?\s+per\s+weeks?|"
@@ -55,18 +53,65 @@ _QUANTITY_RE = re.compile(
     r"USD|EUR|GBP|dollars?|times?)\b",
     re.IGNORECASE,
 )
-_CURRENCY_SYMBOL_RE = re.compile(
-    r"(?<![\w.])(?P<symbol>\$|€|£)\s*(?P<number>\d+(?:,\d{3})*(?:\.\d+)?)\b"
-)
+_CURRENCY_SYMBOL_RE = re.compile(r"(?<![\w.])(?P<symbol>\$|€|£)\s*(?P<number>\d+(?:,\d{3})*(?:\.\d+)?)\b")
 _PLACEHOLDER_RE = re.compile(r"<[A-Z][A-Z0-9_]*_\d+>")
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9])|[\r\n]+")
 _SOURCE_REFERENCE_RE = re.compile(r"\bSource\s+\[\d+\]", re.IGNORECASE)
+_PURE_SOURCE_SENTENCE_RE = re.compile(
+    r"^\s*(?:(?:supported\s+by|see|according\s+to|from|per|referenced\s+in)\s+)?"
+    r"[\[(]*Source\s+\[\d+\](?:\s*(?:,|and)\s*Source\s+\[\d+\])*[\])]*\.?\s*$",
+    re.IGNORECASE,
+)
+_INLINE_SOURCE_RE = re.compile(
+    r"\s*[\[(]*(?:(?:see|supported\s+by|per|from)\s+)?Source\s+\[\d+\]"
+    r"(?:\s*(?:,|and)\s*Source\s+\[\d+\])*[\])]*",
+    re.IGNORECASE,
+)
 _CONTEXT_STOP_WORDS = {
-    "a", "an", "and", "are", "as", "at", "be", "been", "being", "by",
-    "can", "could", "does", "for", "from", "has", "have", "in", "into",
-    "is", "it", "may", "must", "of", "on", "or", "per", "provided",
-    "the", "their", "this", "to", "up", "was", "were", "will", "with",
-    "once", "every", "after", "before", "during", "eligible", "roles",
+    "a",
+    "an",
+    "and",
+    "are",
+    "as",
+    "at",
+    "be",
+    "been",
+    "being",
+    "by",
+    "can",
+    "could",
+    "does",
+    "for",
+    "from",
+    "has",
+    "have",
+    "in",
+    "into",
+    "is",
+    "it",
+    "may",
+    "must",
+    "of",
+    "on",
+    "or",
+    "per",
+    "provided",
+    "the",
+    "their",
+    "this",
+    "to",
+    "up",
+    "was",
+    "were",
+    "will",
+    "with",
+    "once",
+    "every",
+    "after",
+    "before",
+    "during",
+    "eligible",
+    "roles",
 }
 
 
@@ -128,14 +173,12 @@ def _quantities(text: str) -> list[_Quantity]:
 
 
 def _sentence_containing(text: str, start: int) -> str:
-    sentences = _SENTENCE_SPLIT_RE.split(text)
-    offset = 0
-    for sentence in sentences:
-        sentence_end = offset + len(sentence)
-        if offset <= start <= sentence_end:
-            return sentence
-        offset = sentence_end + 1
-    return text
+    prev = 0
+    for match in _SENTENCE_SPLIT_RE.finditer(text):
+        if prev <= start <= match.start():
+            return text[prev : match.start()]
+        prev = match.end()
+    return text[prev:]
 
 
 def _context_terms(text: str, start: int, end: int) -> set[str]:
@@ -146,28 +189,26 @@ def _context_terms(text: str, start: int, end: int) -> set[str]:
     return terms - _CONTEXT_STOP_WORDS
 
 
+def contains_redaction_placeholder(text: str) -> bool:
+    """Return True if text repeats a `<TYPE_N>` redaction placeholder."""
+    return bool(_PLACEHOLDER_RE.search(text))
+
+
 def find_unsupported_quantities(
     answer: str,
     chunks: list[RetrievedChunk],
 ) -> list[str]:
     """Return answer quantities not supported by the same fact in retrieved text."""
-    if _PLACEHOLDER_RE.search(answer):
+    if contains_redaction_placeholder(answer):
         return ["redaction placeholder"]
 
-    source_quantities = [
-        (chunk.text, quantity)
-        for chunk in chunks
-        for quantity in _quantities(chunk.text)
-    ]
+    source_quantities = [(chunk.text, quantity) for chunk in chunks for quantity in _quantities(chunk.text)]
     unsupported: list[str] = []
 
     for quantity in _quantities(answer):
         answer_terms = _context_terms(answer, quantity.start, quantity.end)
         supported = any(
-            quantity.value == source_quantity.value
-            and quantity.unit == source_quantity.unit
-            and answer_terms
-            & _context_terms(source_text, source_quantity.start, source_quantity.end)
+            quantity.value == source_quantity.value and quantity.unit == source_quantity.unit and answer_terms & _context_terms(source_text, source_quantity.start, source_quantity.end)
             for source_text, source_quantity in source_quantities
         )
         if not supported:
@@ -178,11 +219,18 @@ def find_unsupported_quantities(
 
 
 def strip_inline_source_references(answer: str) -> str:
-    """Remove answer sentences that repeat internal source labels shown by the UI."""
+    """Remove inline `Source [N]` citations while preserving answer sentences."""
     kept_lines: list[str] = []
     for line in answer.splitlines():
         sentences = re.split(r"(?<=[.!?])\s+(?=[A-Z0-9])", line)
-        kept = [sentence.strip() for sentence in sentences if not _SOURCE_REFERENCE_RE.search(sentence)]
+        kept: list[str] = []
+        for sentence in sentences:
+            if _PURE_SOURCE_SENTENCE_RE.match(sentence):
+                continue
+            cleaned = _INLINE_SOURCE_RE.sub("", sentence) if _SOURCE_REFERENCE_RE.search(sentence) else sentence
+            cleaned = re.sub(r"\s+([.,;!?])", r"\1", cleaned).strip()
+            if cleaned:
+                kept.append(cleaned)
         if kept:
             kept_lines.append(" ".join(kept))
     return "\n".join(kept_lines).strip()
@@ -199,9 +247,7 @@ async def generate_grounded_answer(
     unsupported_quantities = find_unsupported_quantities(answer, chunks)
 
     if unsupported_quantities:
-        logger.warning(
-            "Generated answer contains unsupported quantities; retrying with stricter grounding"
-        )
+        logger.warning("Generated answer contains unsupported quantities; retrying with stricter grounding")
         correction_prompt = (
             f"{prompt}\n\n"
             "Correction required: Re-read the excerpts and answer again. Preserve each "
@@ -211,9 +257,7 @@ async def generate_grounded_answer(
         )
         answer = await generate(correction_prompt)
         if find_unsupported_quantities(answer, chunks):
-            logger.error(
-                "Corrected answer still contains unsupported quantities; using safe fallback"
-            )
+            logger.error("Corrected answer still contains unsupported quantities; using safe fallback")
             answer = INSUFFICIENT_CONTEXT_ANSWER
 
     return strip_inline_source_references(answer)

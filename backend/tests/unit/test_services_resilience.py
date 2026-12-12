@@ -82,6 +82,18 @@ async def test_rate_limiter_enforces_limit_when_enabled() -> None:
     other_req = _build_request(headers={"x-forwarded-for": "198.51.100.5"}, enforce_rate_limits=True)
     await limiter(other_req)
 
+    # Public (non-proxy) socket peer cannot spoof X-Forwarded-For to bypass rate limit
+    public_spoof_1 = _build_request(client_host="203.0.113.77", headers={"x-forwarded-for": "1.1.1.1"}, enforce_rate_limits=True)
+    public_spoof_2 = _build_request(client_host="203.0.113.77", headers={"x-forwarded-for": "2.2.2.2"}, enforce_rate_limits=True)
+    public_spoof_3 = _build_request(client_host="203.0.113.77", headers={"x-forwarded-for": "3.3.3.3"}, enforce_rate_limits=True)
+    await limiter(public_spoof_1)
+    await limiter(public_spoof_2)
+    with pytest.raises(HTTPException) as spoof_exc:
+        await limiter(public_spoof_3)
+    assert spoof_exc.value.status_code == 429
+
+    limiter.reset()
+
 
 @pytest.mark.asyncio
 async def test_ollama_service_generate_and_stream_errors() -> None:

@@ -51,7 +51,11 @@ class ElasticsearchService:
                             "chunk_index": {"type": "integer"},
                             "text": {"type": "text", "analyzer": "standard"},
                             "page_number": {"type": "integer"},
-                            "section": {"type": "keyword"},
+                            "section": {
+                                "type": "text",
+                                "analyzer": "standard",
+                                "fields": {"keyword": {"type": "keyword"}},
+                            },
                             "token_count": {"type": "integer"},
                         }
                     }
@@ -136,18 +140,25 @@ class ElasticsearchService:
         """
         await self.ensure_index_exists()
 
+        text_match_query: dict[str, Any] = {
+            "multi_match": {
+                "query": query_text,
+                "fields": ["text^2", "section^1.5"],
+                "type": "best_fields",
+            }
+        }
         es_query: dict[str, Any]
         if allowed_departments is not None:
             if not allowed_departments:
                 return []
             es_query = {
                 "bool": {
-                    "must": [{"match": {"text": query_text}}],
+                    "must": [text_match_query],
                     "filter": [{"terms": {"department": allowed_departments}}],
                 }
             }
         else:
-            es_query = {"match": {"text": query_text}}
+            es_query = text_match_query
 
         response = await self.client.search(
             index=self.index_name,

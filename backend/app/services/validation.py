@@ -3,6 +3,7 @@ import re
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
+from typing import IO
 
 from fastapi import HTTPException, UploadFile, status
 
@@ -46,10 +47,11 @@ def sanitize_filename(raw_filename: str) -> str:
     return cleaned
 
 
-def _validate_docx_archive(data: bytes) -> None:
+def _validate_docx_archive(source: IO[bytes] | bytes) -> None:
     """Verify OOXML structure and enforce an uncompressed size limit against ZIP bombs."""
+    stream = io.BytesIO(source) if isinstance(source, bytes) else source
     try:
-        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+        with zipfile.ZipFile(stream) as zf:
             names = set(zf.namelist())
             if "[Content_Types].xml" not in names or "word/document.xml" not in names:
                 raise HTTPException(
@@ -102,7 +104,6 @@ async def validate_uploaded_file(file: UploadFile) -> ValidatedFile:
 
     # Stream file incrementally so oversized uploads fail fast without unbounded RAM buffering
     total_size = 0
-    chunks: list[bytes] = []
     first_chunk = True
 
     while chunk := await file.read(READ_CHUNK_BYTES):
@@ -127,18 +128,16 @@ async def validate_uploaded_file(file: UploadFile) -> ValidatedFile:
                 detail="File contains binary data and is not a valid text file",
             )
 
-        chunks.append(chunk)
-
     if total_size == 0:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Uploaded file is empty",
         )
 
-    if ext == ".docx":
-        _validate_docx_archive(b"".join(chunks))
-
     await file.seek(0)
+    if ext == ".docx":
+        _validate_docx_archive(file.file)
+        await file.seek(0)
 
     return ValidatedFile(
         filename=safe_filename,

@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from app.services.rag.answer_validation import find_unsupported_quantities
+from app.services.rag.answer_validation import find_unsupported_quantities, strip_inline_source_references
 from app.services.rag.confidence import calculate_confidence_score
 from app.services.rag.pipeline import RAGPipeline
 from app.services.rag.prompt import SYSTEM_PROMPT, build_rag_prompt
@@ -70,10 +70,7 @@ def test_quantity_validation_catches_wrong_value_and_cross_fact_unit() -> None:
             chunk_id="remote",
             document_id="d1",
             chunk_index=0,
-            text=(
-                "Eligible roles may work remotely up to three days per week. "
-                "A home office allowance of 400 USD is provided once every three years."
-            ),
+            text=("Eligible roles may work remotely up to three days per week. A home office allowance of 400 USD is provided once every three years."),
             score=0.9,
         ),
         RetrievedChunk(
@@ -85,10 +82,7 @@ def test_quantity_validation_catches_wrong_value_and_cross_fact_unit() -> None:
         ),
     ]
 
-    wrong_number = (
-        "Eligible roles may work remotely up to three days per week. "
-        "A home office allowance of 400 USD is provided once every 32 days."
-    )
+    wrong_number = "Eligible roles may work remotely up to three days per week. A home office allowance of 400 USD is provided once every 32 days."
     wrong_fact_unit = "A home office allowance of 400 USD is provided once every three months."
 
     assert find_unsupported_quantities(wrong_number, chunks) == ["32 days"]
@@ -101,18 +95,12 @@ def test_quantity_validation_accepts_supported_quantities_and_rejects_placeholde
             chunk_id="remote",
             document_id="d1",
             chunk_index=0,
-            text=(
-                "Eligible roles may work remotely up to three days per week. "
-                "A home office allowance of 400 USD is provided once every three years."
-            ),
+            text=("Eligible roles may work remotely up to three days per week. A home office allowance of 400 USD is provided once every three years."),
             score=0.9,
         )
     ]
 
-    supported = (
-        "Eligible roles may work remotely up to 3 days per week. "
-        "A home office allowance of $400 is provided once every 3 years."
-    )
+    supported = "Eligible roles may work remotely up to 3 days per week. A home office allowance of $400 is provided once every 3 years."
 
     assert find_unsupported_quantities(supported, chunks) == []
     assert find_unsupported_quantities("The limit is <DATE_2>.", chunks) == ["redaction placeholder"]
@@ -126,10 +114,7 @@ async def test_pipeline_retries_unsupported_quantity_and_removes_inline_sources(
             chunk_id="remote",
             document_id=str(doc_id),
             chunk_index=0,
-            text=(
-                "Eligible roles may work remotely up to three days per week. "
-                "A home office allowance of 400 USD is provided once every three years."
-            ),
+            text=("Eligible roles may work remotely up to three days per week. A home office allowance of 400 USD is provided once every three years."),
             score=0.9,
         ),
         RetrievedChunk(
@@ -243,3 +228,19 @@ async def test_rag_pipeline_successful_execution() -> None:
     assert len(result.sources) == 1
     assert result.sources[0].document_filename == "hr_policy.pdf"
     assert "latency_ms" in result.retrieval_metadata
+
+
+def test_answer_validation_handles_crlf_sentence_offsets_and_inline_citations() -> None:
+    chunks = [
+        RetrievedChunk(
+            chunk_id="c1",
+            document_id="d1",
+            chunk_index=0,
+            text="Employees receive 15 days of annual leave.\r\n\r\nContractors receive 5 days of sick leave.",
+            score=0.9,
+        )
+    ]
+    answer = "Employees receive 15 days of annual leave (Source [1]).\r\n\r\nContractors receive 5 days of sick leave."
+    cleaned = strip_inline_source_references(answer)
+    assert cleaned == "Employees receive 15 days of annual leave.\nContractors receive 5 days of sick leave."
+    assert find_unsupported_quantities(answer, chunks) == []

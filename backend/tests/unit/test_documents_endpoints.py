@@ -11,6 +11,7 @@ import app.api.v1.documents as documents_endpoint
 from app.core.database import get_db
 from app.core.dependencies import get_current_user
 from app.main import app
+from app.models.chunk import Chunk
 from app.models.document import Document
 from app.models.user import User
 
@@ -199,7 +200,7 @@ async def test_delete_document_purges_stores_disk_and_commits(
 
     mock_db = AsyncMock()
     mock_db.add = MagicMock()
-    mock_db.execute.side_effect = [_mock_scalar_result(doc)]
+    mock_db.execute.side_effect = [_mock_scalar_result(doc), MagicMock()]
 
     qdrant_del = AsyncMock()
     es_del = AsyncMock()
@@ -219,5 +220,49 @@ async def test_delete_document_purges_stores_disk_and_commits(
         qdrant_del.assert_awaited_once_with(doc_id)
         es_del.assert_awaited_once_with(doc_id)
         mock_db.commit.assert_awaited_once()
+    finally:
+        app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_list_document_chunks_admin_and_forbidden() -> None:
+    admin = _make_user("admin")
+    standard_user = _make_user("user")
+    doc_id = uuid.uuid4()
+    chunk = Chunk(
+        id=uuid.uuid4(),
+        document_id=doc_id,
+        chunk_index=0,
+        text_redacted="<PERSON_1> is eligible for 15 days leave.",
+        page_number=1,
+        section="Leave Policy",
+        token_count=9,
+    )
+
+    mock_db = AsyncMock()
+    mock_db.execute.side_effect = [
+        _mock_scalar_result(doc_id),
+        _mock_scalars_result([chunk]),
+        _mock_scalar_result(None),
+    ]
+
+    app.dependency_overrides[get_current_user] = lambda: admin
+    app.dependency_overrides[get_db] = lambda: mock_db
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            ok_resp = await client.get(f"/api/v1/documents/{doc_id}/chunks")
+            missing_resp = await client.get(f"/api/v1/documents/{uuid.uuid4()}/chunks")
+        assert ok_resp.status_code == 200
+        assert ok_resp.json()["chunks"][0]["text_redacted"] == chunk.text_redacted
+        assert missing_resp.status_code == 404
+    finally:
+        app.dependency_overrides.clear()
+
+    app.dependency_overrides[get_current_user] = lambda: standard_user
+    app.dependency_overrides[get_db] = lambda: mock_db
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            forbidden_resp = await client.get(f"/api/v1/documents/{doc_id}/chunks")
+        assert forbidden_resp.status_code == 403
     finally:
         app.dependency_overrides.clear()

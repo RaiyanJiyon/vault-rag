@@ -4,9 +4,13 @@ import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
+from http import HTTPStatus
 from urllib.parse import urlparse
 
-from fastapi import FastAPI, Request, Response, status
+from fastapi import FastAPI, HTTPException, Request, Response, status
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
@@ -84,6 +88,56 @@ def _resolve_metric_path(request: Request) -> str:
     return "unmatched"
 
 
+def _problem_response(
+    *,
+    request: Request,
+    status_code: int,
+    detail: object,
+    slug: str,
+    headers: dict[str, str] | None = None,
+) -> JSONResponse:
+    try:
+        title = HTTPStatus(status_code).phrase
+    except ValueError:
+        title = "Error"
+    trace_id = request.headers.get("X-Request-ID") or getattr(request.state, "request_id", None) or str(uuid.uuid4())
+    return JSONResponse(
+        status_code=status_code,
+        media_type="application/problem+json",
+        headers=headers,
+        content={
+            "type": f"https://vaultrag.internal/errors/{slug}",
+            "title": title,
+            "status": status_code,
+            "detail": detail,
+            "instance": request.url.path,
+            "trace_id": trace_id,
+        },
+    )
+
+
+@app.exception_handler(HTTPException)
+async def http_exception_handler(request: Request, exc: HTTPException) -> JSONResponse:
+    slug = f"http-{exc.status_code}"
+    return _problem_response(
+        request=request,
+        status_code=exc.status_code,
+        detail=exc.detail,
+        slug=slug,
+        headers=dict(exc.headers) if exc.headers else None,
+    )
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
+    return _problem_response(
+        request=request,
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        detail=jsonable_encoder(exc.errors()),
+        slug="validation-error",
+    )
+
+
 @app.middleware("http")
 async def csrf_and_security_headers(
     request: Request,
@@ -91,6 +145,7 @@ async def csrf_and_security_headers(
 ) -> Response:
     """Enforce CSRF double-submit verification, bind structured request context, and attach OWASP/observability headers."""
     request_id = request.headers.get("X-Request-ID") or str(uuid.uuid4())
+    request.state.request_id = request_id
     start_time = time.perf_counter()
     bind_request_context(request_id=request_id, method=request.method, path=request.url.path)
 
@@ -101,18 +156,22 @@ async def csrf_and_security_headers(
             if has_auth_cookie and request.url.path not in CSRF_EXEMPT_PATHS:
                 origin = request.headers.get("origin")
                 if origin and not _is_origin_allowed(origin):
-                    response = JSONResponse(
+                    response = _problem_response(
+                        request=request,
                         status_code=status.HTTP_403_FORBIDDEN,
-                        content={"detail": "CSRF origin check failed"},
+                        detail="CSRF origin check failed",
+                        slug="csrf-origin-failed",
                     )
 
                 if response is None:
                     csrf_cookie = request.cookies.get(settings.csrf_cookie_name)
                     csrf_header = request.headers.get(settings.csrf_header_name)
                     if not csrf_cookie or not csrf_header or not hmac.compare_digest(csrf_cookie, csrf_header):
-                        response = JSONResponse(
+                        response = _problem_response(
+                            request=request,
                             status_code=status.HTTP_403_FORBIDDEN,
-                            content={"detail": "CSRF token validation failed"},
+                            detail="CSRF token validation failed",
+                            slug="csrf-token-failed",
                         )
 
         if response is None:
@@ -178,6 +237,8 @@ async def health_check() -> dict[str, str]:
     return {
         "status": "healthy",
         "service": settings.app_name,
+        "version": settings.app_version,
+        "timestamp": datetime.now(UTC).isoformat(),
     }
 
 

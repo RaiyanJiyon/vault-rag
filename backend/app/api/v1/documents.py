@@ -20,15 +20,19 @@ from fastapi import (
     UploadFile,
     status,
 )
-from sqlalchemy import ColumnElement, func, select
+from sqlalchemy import ColumnElement, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.database import get_db
 from app.core.dependencies import CurrentUser
 from app.core.permissions import AdminUser, UserRole, get_allowed_departments
 from app.core.rate_limit import upload_rate_limiter
+from app.models.chunk import Chunk
 from app.models.document import Document
 from app.schemas.document import (
+    DocumentChunkItem,
+    DocumentChunksResponse,
     DocumentListResponse,
     DocumentResponse,
     DocumentUploadResponse,
@@ -41,7 +45,7 @@ from app.services.validation import validate_uploaded_file
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
-UPLOAD_DIR = Path("uploads")
+UPLOAD_DIR = settings.upload_dir
 MAX_TAGS_RAW_LEN = 4096
 
 
@@ -281,8 +285,9 @@ async def delete_document(
     except Exception as err:
         logger.warning("Failed to delete Elasticsearch records for document %s: %s", document_id, err)
 
-    # Purge raw unredacted file from disk
+    # Purge raw unredacted file from disk and remove PostgreSQL chunk rows
     (UPLOAD_DIR / document.filename).unlink(missing_ok=True)
+    await db.execute(delete(Chunk).where(Chunk.document_id == document_id))
 
     document.deleted_at = datetime.now(UTC)
     document.status = "deleted"
@@ -304,3 +309,30 @@ async def delete_document(
 
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get(
+    "/{document_id}/chunks",
+    response_model=DocumentChunksResponse,
+    status_code=status.HTTP_200_OK,
+    summary="List redacted chunks for a document (Admin only)",
+)
+async def list_document_chunks(
+    document_id: uuid.UUID,
+    _: AdminUser,
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> DocumentChunksResponse:
+    """Return redacted chunks stored for a non-deleted document for admin inspection."""
+    doc_stmt = select(Document.id).where(Document.id == document_id, Document.deleted_at.is_(None))
+    if (await db.execute(doc_stmt)).scalar_one_or_none() is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Document '{document_id}' not found",
+        )
+
+    chunks_stmt = select(Chunk).where(Chunk.document_id == document_id).order_by(Chunk.chunk_index.asc())
+    chunks = (await db.execute(chunks_stmt)).scalars().all()
+    return DocumentChunksResponse(
+        document_id=document_id,
+        chunks=[DocumentChunkItem.model_validate(chunk) for chunk in chunks],
+    )

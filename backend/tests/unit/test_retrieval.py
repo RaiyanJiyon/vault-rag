@@ -90,3 +90,38 @@ async def test_hybrid_rrf_scoring(mock_dependencies: tuple[MagicMock, AsyncMock,
     # the 60% relative relevance cutoff and is not returned as a citation.
     top_ids = {results[0].chunk_id, results[1].chunk_id}
     assert top_ids == {"c1", "c2"}
+
+
+@pytest.mark.asyncio
+async def test_hybrid_retains_rank_one_single_source_match_and_degrades_on_backend_failure(
+    mock_dependencies: tuple[MagicMock, AsyncMock, AsyncMock],
+) -> None:
+    embedder, qdrant, es = mock_dependencies
+    qdrant.search.return_value = [
+        {"chunk_id": "c_overlap", "document_id": "d1", "chunk_index": 0, "text": "Overlap", "score": 0.95},
+        {"chunk_id": "c_sem_only", "document_id": "d2", "chunk_index": 0, "text": "Semantic", "score": 0.90},
+    ]
+    es.search.return_value = [
+        {"chunk_id": "c_overlap", "document_id": "d1", "chunk_index": 0, "text": "Overlap", "score": 8.0},
+    ]
+    # Note: c_sem_only is rank 2 in semantic (1/62 = 0.01613) while c_overlap is 2/61 = 0.03279.
+    # If c_sem_only is rank 1 in semantic (1/61 = 0.01639), it meets 0.50 * 0.03279 = 0.01639.
+    qdrant.search.return_value = [
+        {"chunk_id": "c_sem_only", "document_id": "d2", "chunk_index": 0, "text": "Semantic", "score": 0.96},
+        {"chunk_id": "c_overlap", "document_id": "d1", "chunk_index": 0, "text": "Overlap", "score": 0.95},
+    ]
+    retriever = RetrieverService(qdrant=qdrant, es=es, embedder=embedder)
+    results = await retriever.retrieve_hybrid("test query", top_k=3, rrf_k=60)
+    assert [r.chunk_id for r in results] == ["c_overlap", "c_sem_only"]
+
+    with pytest.raises(ValueError, match="positive"):
+        await retriever.retrieve_hybrid("q", top_k=0)
+
+    qdrant.search.side_effect = RuntimeError("qdrant down")
+    es.search.return_value = [{"chunk_id": "c_kw", "document_id": "d3", "chunk_index": 0, "text": "Keyword fallback", "score": 5.0}]
+    fallback_results = await retriever.retrieve_hybrid("q", top_k=2)
+    assert [r.chunk_id for r in fallback_results] == ["c_kw"]
+
+    es.search.side_effect = RuntimeError("es down")
+    with pytest.raises(RuntimeError, match="qdrant down"):
+        await retriever.retrieve_hybrid("q", top_k=2)

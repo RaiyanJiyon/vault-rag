@@ -55,7 +55,13 @@ async def test_elasticsearch_search_applies_department_filter() -> None:
     assert es_query["bool"]["filter"][0]["terms"]["department"] == ["HR", "General"]
 
     await service.search("leave policy", top_k=5, allowed_departments=None)
-    assert service.client.search.call_args.kwargs["query"] == {"match": {"text": "leave policy"}}
+    assert service.client.search.call_args.kwargs["query"] == {
+        "multi_match": {
+            "query": "leave policy",
+            "fields": ["text^2", "section^1.5"],
+            "type": "best_fields",
+        }
+    }
 
 
 @pytest.mark.security

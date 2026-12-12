@@ -60,12 +60,12 @@ class QdrantService:
                     if "already exists" not in str(err).lower() and "409" not in str(err):
                         raise
 
-                for field_name in ("document_id", "department"):
-                    await self.client.create_payload_index(
-                        collection_name=self.collection_name,
-                        field_name=field_name,
-                        field_schema=qmodels.PayloadSchemaType.KEYWORD,
-                    )
+            for field_name in ("document_id", "department"):
+                await self.client.create_payload_index(
+                    collection_name=self.collection_name,
+                    field_name=field_name,
+                    field_schema=qmodels.PayloadSchemaType.KEYWORD,
+                )
 
             self._collection_ready = True
 

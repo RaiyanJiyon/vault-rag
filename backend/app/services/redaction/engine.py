@@ -88,11 +88,7 @@ class RedactionEngine:
                     continue
 
             # Presidio's general PERSON NER can mistake policy headings for names.
-            if (
-                result.entity_type == "PERSON"
-                and text[result.start : result.end].strip().casefold()
-                in _NON_PERSON_TERMS
-            ):
+            if result.entity_type == "PERSON" and text[result.start : result.end].strip().casefold() in _NON_PERSON_TERMS:
                 continue
 
             filtered_results.append(result)

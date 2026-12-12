@@ -207,3 +207,16 @@ async def test_zero_pii_leakage_in_ingestion(tmp_path: Path, monkeypatch: pytest
     for chunk in es_chunks:
         for leak in raw_leaks:
             assert leak not in chunk.text_redacted
+
+
+def test_shorthand_salary_disciplinary_and_id_recognizers() -> None:
+    engine = RedactionEngine()
+    ctx = DocumentRedactionContext(document_id=uuid.uuid4())
+    text = "Candidate earns $85k annually. Employee received a written warning for attendance. Passport No: AB1234567 and Driver's License #: DL998877."
+    redacted, logs = engine.redact(text=text, context=ctx)
+    assert "$85k" not in redacted
+    assert "written warning" not in redacted
+    assert "AB1234567" not in redacted
+    assert "DL998877" not in redacted
+    entity_types = {entry.entity_type for entry in logs}
+    assert {"SALARY", "DISCIPLINARY_RECORD", "US_PASSPORT", "US_DRIVER_LICENSE"}.issubset(entity_types)

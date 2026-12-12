@@ -20,6 +20,7 @@ ENTITY_PLACEHOLDER_MAP: dict[str, str] = {
     "ACCOUNT_NUMBER": "ACCOUNT",
     "MEDICAL_LICENSE": "MEDICAL",
     "MEDICAL_RECORD": "MEDICAL",
+    "DISCIPLINARY_RECORD": "DISCIPLINARY",
 }
 
 
@@ -33,6 +34,7 @@ class RedactionLogEntry:
     redacted_start: int = 0
     redacted_end: int = 0
     chunk_id: uuid.UUID | None = None
+    in_section: bool = False
 
 
 @dataclass

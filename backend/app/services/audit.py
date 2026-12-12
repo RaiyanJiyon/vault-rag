@@ -1,4 +1,3 @@
-import ipaddress
 import uuid
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -7,6 +6,7 @@ from typing import Any
 from fastapi import Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.security import normalize_ip, resolve_client_ip
 from app.models.audit_event import AuditEvent
 
 
@@ -39,16 +39,6 @@ class AuditEventData:
     error_detail: str | None = None
 
 
-def _normalize_ip(raw_ip: str | None) -> str | None:
-    if not raw_ip:
-        return None
-    candidate = raw_ip.split(",")[0].strip()
-    try:
-        return str(ipaddress.ip_address(candidate))
-    except ValueError:
-        return None
-
-
 async def record_audit_event(
     db: AsyncSession,
     event_data: AuditEventData,
@@ -58,20 +48,15 @@ async def record_audit_event(
     Append an audit event to the caller's database session and flush without committing,
     allowing the route handler to own the transaction boundary.
     """
-    raw_ip = event_data.ip_address
+    safe_ip = normalize_ip(event_data.ip_address)
     user_agent = event_data.user_agent
 
     if request is not None:
-        if raw_ip is None:
-            forwarded = request.headers.get("x-forwarded-for")
-            if forwarded:
-                raw_ip = forwarded.split(",")[0].strip()
-            elif request.client:
-                raw_ip = request.client.host
+        if event_data.ip_address is None:
+            safe_ip = resolve_client_ip(request)
         if user_agent is None:
             user_agent = request.headers.get("user-agent")
 
-    safe_ip = _normalize_ip(raw_ip)
     safe_ua = user_agent[:512] if user_agent else None
 
     event = AuditEvent(

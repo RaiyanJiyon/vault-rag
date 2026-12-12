@@ -1,3 +1,4 @@
+import ipaddress
 import threading
 import time
 import uuid
@@ -7,6 +8,7 @@ from typing import Any
 import jwt
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
+from fastapi import Request
 
 from app.core.config import settings
 
@@ -169,3 +171,47 @@ def decode_access_token(token: str) -> dict[str, Any] | None:
 def decode_refresh_token(token: str) -> dict[str, Any] | None:
     """Decode and validate a JWT refresh token. Returns payload dict or None if invalid/expired."""
     return _decode_token(token, expected_type="refresh")
+
+
+_TRUSTED_PROXY_NETWORKS = (
+    ipaddress.ip_network("127.0.0.0/8"),
+    ipaddress.ip_network("10.0.0.0/8"),
+    ipaddress.ip_network("172.16.0.0/12"),
+    ipaddress.ip_network("192.168.0.0/16"),
+    ipaddress.ip_network("::1/128"),
+    ipaddress.ip_network("fc00::/7"),
+)
+
+
+def _is_trusted_proxy_host(host: str) -> bool:
+    if host == "testclient":
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+        return any(ip in net for net in _TRUSTED_PROXY_NETWORKS)
+    except ValueError:
+        return False
+
+
+def normalize_ip(raw_ip: str | None) -> str | None:
+    """Normalize an IP string and reject invalid addresses."""
+    if not raw_ip:
+        return None
+    candidate = raw_ip.split(",")[0].strip()
+    try:
+        return str(ipaddress.ip_address(candidate))
+    except ValueError:
+        return None
+
+
+def resolve_client_ip(request: Request) -> str | None:
+    """
+    Resolve the client IP address, trusting X-Forwarded-For only when the immediate
+    socket peer is a local/private reverse proxy.
+    """
+    peer_host = request.client.host if request.client and request.client.host else None
+    if peer_host and _is_trusted_proxy_host(peer_host):
+        forwarded = request.headers.get("x-forwarded-for")
+        if forwarded:
+            return normalize_ip(forwarded)
+    return normalize_ip(peer_host)

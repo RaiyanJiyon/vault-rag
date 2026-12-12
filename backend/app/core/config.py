@@ -57,6 +57,7 @@ class Settings(BaseSettings):
     ollama_timeout_seconds: float = Field(default=180.0, gt=0.0)
 
     max_file_size_bytes: int = Field(default=52_428_800, gt=0)
+    upload_dir: Path = Path("uploads")
 
     model_config = SettingsConfigDict(
         env_file=_resolve_env_file(),

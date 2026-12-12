@@ -6,6 +6,7 @@ from collections import deque
 from fastapi import HTTPException, Request, status
 
 from app.core.config import settings
+from app.core.security import resolve_client_ip
 
 
 class RateLimiter:
@@ -17,6 +18,7 @@ class RateLimiter:
         self.scope = scope
         self._hits: dict[str, deque[float]] = {}
         self._lock = threading.Lock()
+        self._last_prune: float = 0.0
 
     def reset(self) -> None:
         with self._lock:
@@ -24,12 +26,15 @@ class RateLimiter:
 
     @staticmethod
     def _client_key(request: Request) -> str:
-        forwarded = request.headers.get("x-forwarded-for")
-        if forwarded:
-            return forwarded.split(",")[0].strip()
-        if request.client and request.client.host:
-            return request.client.host
-        return "unknown"
+        return resolve_client_ip(request) or "unknown"
+
+    def _prune_stale_buckets(self, cutoff: float, now: float) -> None:
+        if now - self._last_prune < self.window_seconds:
+            return
+        self._last_prune = now
+        stale_keys = [key for key, bucket in self._hits.items() if not bucket or bucket[-1] <= cutoff]
+        for key in stale_keys:
+            del self._hits[key]
 
     async def __call__(self, request: Request) -> None:
         if settings.app_env == "test" and not getattr(request.app.state, "enforce_rate_limits", False):
@@ -40,6 +45,7 @@ class RateLimiter:
         bucket_key = f"{self.scope}:{self._client_key(request)}"
 
         with self._lock:
+            self._prune_stale_buckets(cutoff, now)
             bucket = self._hits.setdefault(bucket_key, deque())
             while bucket and bucket[0] <= cutoff:
                 bucket.popleft()

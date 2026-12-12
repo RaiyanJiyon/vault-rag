@@ -15,7 +15,7 @@ from app.services.indexing.qdrant import QdrantService, qdrant_service
 
 logger = logging.getLogger(__name__)
 RetrievalStrategy = Literal["semantic", "keyword", "hybrid"]
-RRF_MIN_SCORE_RATIO = 0.60
+RRF_MIN_SCORE_RATIO = 0.50
 
 
 @dataclass(slots=True)
@@ -175,11 +175,10 @@ class RetrieverService:
             return []
 
         # RRF has no absolute relevance scale. Drop the weak tail relative to the
-        # best candidate so low-ranked chunks do not automatically become citations.
+        # best candidate so low-ranked chunks do not automatically become citations,
+        # while retaining rank-1 single-source matches when only one chunk overlaps.
         minimum_score = rrf_scores[sorted_chunk_ids[0]] * RRF_MIN_SCORE_RATIO
-        relevant_chunk_ids = [
-            cid for cid in sorted_chunk_ids if rrf_scores[cid] >= minimum_score
-        ]
+        relevant_chunk_ids = [cid for cid in sorted_chunk_ids if rrf_scores[cid] >= minimum_score]
 
         return [
             RetrievedChunk(

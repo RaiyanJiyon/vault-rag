@@ -1,13 +1,19 @@
 import uuid
-from unittest.mock import AsyncMock, patch
+from collections.abc import AsyncIterator
+from datetime import UTC, datetime
+from unittest.mock import AsyncMock, MagicMock, patch
 
+import httpx
 import pytest
 from httpx import ASGITransport, AsyncClient
 
+from app.core.database import get_db
 from app.core.dependencies import get_current_user
 from app.main import app
+from app.models.conversation import Conversation, ConversationMessage
 from app.models.user import User
-from app.services.rag.pipeline import RAGResult, SourceCitation
+from app.services.rag.pipeline import INSUFFICIENT_CONTEXT_ANSWER, RAGResult, SourceCitation
+from app.services.retrieval.retriever import RetrievedChunk
 
 
 @pytest.fixture
@@ -128,3 +134,173 @@ async def test_streaming_query_refusal(mock_user: User) -> None:
         assert "SENSITIVE_DATA_QUERY" in body
 
     app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_query_upstream_timeout_and_http_errors_return_504_and_502(mock_user: User) -> None:
+    mock_db = AsyncMock()
+    mock_db.add = MagicMock()
+    app.dependency_overrides[get_current_user] = lambda: mock_user
+    app.dependency_overrides[get_db] = lambda: mock_db
+
+    try:
+        with (
+            patch("app.api.v1.query.rag_pipeline.execute", new_callable=AsyncMock) as mock_exec,
+            patch("app.api.v1.query.record_audit_event", new_callable=AsyncMock),
+        ):
+            mock_exec.side_effect = httpx.ReadTimeout("timeout")
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                timeout_resp = await client.post("/api/v1/query", json={"query": "Leave policy?"})
+            assert timeout_resp.status_code == 504
+
+            mock_exec.side_effect = httpx.ConnectError("down")
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                bad_gw_resp = await client.post("/api/v1/query", json={"query": "Leave policy?"})
+            assert bad_gw_resp.status_code == 502
+    finally:
+        app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_query_with_conversation_and_edit_prompt_validation(mock_user: User) -> None:
+    conv_id = uuid.uuid4()
+    msg1_id = uuid.uuid4()
+    msg2_id = uuid.uuid4()
+    now = datetime.now(UTC)
+
+    conv = Conversation(
+        id=conv_id,
+        owner_id=mock_user.id,
+        title="New chat",
+        is_pinned=False,
+        allowed_departments=["General"],
+        created_at=now,
+        updated_at=now,
+    )
+    msg1 = ConversationMessage(id=msg1_id, conversation_id=conv_id, role="user", content="Old prompt", created_at=now)
+    msg2 = ConversationMessage(id=msg2_id, conversation_id=conv_id, role="user", content="Latest prompt", created_at=now)
+
+    def _scalar_res(val: object) -> MagicMock:
+        r = MagicMock()
+        r.scalar_one_or_none.return_value = val
+        return r
+
+    mock_db = AsyncMock()
+    mock_db.add = MagicMock()
+    app.dependency_overrides[get_current_user] = lambda: mock_user
+    app.dependency_overrides[get_db] = lambda: mock_db
+
+    try:
+        # 1. replace_message_id without conversation_id -> 400
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            resp_400 = await client.post(
+                "/api/v1/query",
+                json={"query": "Edited", "replace_message_id": str(msg1_id)},
+            )
+        assert resp_400.status_code == 400
+
+        # 2. Editing a non-latest prompt -> 409
+        mock_db.execute.side_effect = [_scalar_res(conv), _scalar_res(msg1), _scalar_res(msg2)]
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            resp_409 = await client.post(
+                "/api/v1/query",
+                json={"query": "Edited", "conversation_id": str(conv_id), "replace_message_id": str(msg1_id)},
+            )
+        assert resp_409.status_code == 409
+
+        # 3. Editing latest prompt succeeds and updates conversation title
+        mock_db.execute.side_effect = [_scalar_res(conv), _scalar_res(msg2), _scalar_res(msg2), MagicMock()]
+        mock_rag = RAGResult(
+            query_id="q-edit",
+            answer="Updated answer.",
+            confidence_score=90,
+            is_refusal=False,
+            sources=[],
+        )
+        with (
+            patch("app.api.v1.query.rag_pipeline.execute", new_callable=AsyncMock, return_value=mock_rag),
+            patch("app.api.v1.query.record_audit_event", new_callable=AsyncMock),
+        ):
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp_200 = await client.post(
+                    "/api/v1/query",
+                    json={"query": "New edited question?", "conversation_id": str(conv_id), "replace_message_id": str(msg2_id)},
+                )
+        assert resp_200.status_code == 200
+        assert msg2.content == "New edited question?"
+    finally:
+        app.dependency_overrides.clear()
+
+
+@pytest.mark.security
+@pytest.mark.asyncio
+async def test_streaming_blocks_pii_or_placeholder_before_emitting_tokens(mock_user: User) -> None:
+    doc_id = str(uuid.uuid4())
+    chunks = [
+        RetrievedChunk(
+            chunk_id="c1",
+            document_id=doc_id,
+            chunk_index=0,
+            text="Standard employee handbook section.",
+            score=0.9,
+        )
+    ]
+    mock_db = AsyncMock()
+    lookup_res = MagicMock()
+    lookup_res.all.return_value = [(uuid.UUID(doc_id), "handbook.pdf")]
+    mock_db.execute.return_value = lookup_res
+
+    async def _leaking_stream(_prompt: str) -> AsyncIterator[str]:
+        yield "Employee SSN is 412-34-5678."
+
+    app.dependency_overrides[get_current_user] = lambda: mock_user
+    app.dependency_overrides[get_db] = lambda: mock_db
+    try:
+        with (
+            patch("app.api.v1.query.retriever_service.retrieve_hybrid", new_callable=AsyncMock, return_value=chunks),
+            patch("app.api.v1.query.ollama_service.generate_stream", side_effect=_leaking_stream),
+            patch("app.api.v1.query.record_audit_event", new_callable=AsyncMock),
+        ):
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post("/api/v1/query/stream", json={"query": "Tell me about the handbook"})
+        assert resp.status_code == 200
+        body = resp.text
+        assert "412-34-5678" not in body
+        assert "event: token" not in body
+        assert "event: refusal" in body
+        assert '"finish_reason": "refusal"' in body
+    finally:
+        app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_streaming_insufficient_context_and_error_handling(mock_user: User) -> None:
+    mock_db = AsyncMock()
+    app.dependency_overrides[get_current_user] = lambda: mock_user
+    app.dependency_overrides[get_db] = lambda: mock_db
+    try:
+        with (
+            patch("app.api.v1.query.retriever_service.retrieve_semantic", new_callable=AsyncMock, return_value=[]),
+            patch("app.api.v1.query.record_audit_event", new_callable=AsyncMock),
+        ):
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/api/v1/query/stream",
+                    json={"query": "Unknown topic?", "options": {"retrieval_strategy": "semantic"}},
+                )
+        assert resp.status_code == 200
+        assert INSUFFICIENT_CONTEXT_ANSWER in resp.text
+
+        with (
+            patch("app.api.v1.query.retriever_service.retrieve_keyword", new_callable=AsyncMock, side_effect=RuntimeError("es down")),
+            patch("app.api.v1.query.record_audit_event", new_callable=AsyncMock),
+        ):
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                err_resp = await client.post(
+                    "/api/v1/query/stream",
+                    json={"query": "Keyword fail?", "options": {"retrieval_strategy": "keyword"}},
+                )
+        assert err_resp.status_code == 200
+        assert "event: error" in err_resp.text
+    finally:
+        app.dependency_overrides.clear()
