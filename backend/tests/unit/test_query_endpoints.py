@@ -185,6 +185,11 @@ async def test_query_with_conversation_and_edit_prompt_validation(mock_user: Use
         r.scalar_one_or_none.return_value = val
         return r
 
+    def _scalars_res(items: list[object]) -> MagicMock:
+        r = MagicMock()
+        r.scalars.return_value.all.return_value = items
+        return r
+
     mock_db = AsyncMock()
     mock_db.add = MagicMock()
     app.dependency_overrides[get_current_user] = lambda: mock_user
@@ -208,8 +213,9 @@ async def test_query_with_conversation_and_edit_prompt_validation(mock_user: Use
             )
         assert resp_409.status_code == 409
 
-        # 3. Editing latest prompt succeeds and updates conversation title
-        mock_db.execute.side_effect = [_scalar_res(conv), _scalar_res(msg2), _scalar_res(msg2), MagicMock()]
+        # 3. Editing latest prompt succeeds, passes prior history, and updates conversation title
+        prior_user = ConversationMessage(id=uuid.uuid4(), conversation_id=conv_id, role="user", content="Parental leave?", is_refusal=False, created_at=now)
+        mock_db.execute.side_effect = [_scalar_res(conv), _scalar_res(msg2), _scalar_res(msg2), _scalars_res([prior_user]), MagicMock()]
         mock_rag = RAGResult(
             query_id="q-edit",
             answer="Updated answer.",
@@ -218,7 +224,7 @@ async def test_query_with_conversation_and_edit_prompt_validation(mock_user: Use
             sources=[],
         )
         with (
-            patch("app.api.v1.query.rag_pipeline.execute", new_callable=AsyncMock, return_value=mock_rag),
+            patch("app.api.v1.query.rag_pipeline.execute", new_callable=AsyncMock, return_value=mock_rag) as mock_exec,
             patch("app.api.v1.query.record_audit_event", new_callable=AsyncMock),
         ):
             async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -228,6 +234,7 @@ async def test_query_with_conversation_and_edit_prompt_validation(mock_user: Use
                 )
         assert resp_200.status_code == 200
         assert msg2.content == "New edited question?"
+        assert mock_exec.call_args.kwargs["history"] == [("user", "Parental leave?")]
     finally:
         app.dependency_overrides.clear()
 
@@ -302,5 +309,50 @@ async def test_streaming_insufficient_context_and_error_handling(mock_user: User
                 )
         assert err_resp.status_code == 200
         assert "event: error" in err_resp.text
+    finally:
+        app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_streaming_retry_does_not_append_remaining_uncorrected_stream(mock_user: User) -> None:
+    doc_id = str(uuid.uuid4())
+    chunks = [
+        RetrievedChunk(
+            chunk_id="c1",
+            document_id=doc_id,
+            chunk_index=0,
+            text="A home office allowance of 400 USD is provided once every three years.",
+            score=0.9,
+        )
+    ]
+    mock_db = AsyncMock()
+    lookup_res = MagicMock()
+    lookup_res.all.return_value = [(uuid.UUID(doc_id), "handbook.pdf")]
+    mock_db.execute.return_value = lookup_res
+
+    async def _bad_then_extra_stream(_prompt: str) -> AsyncIterator[str]:
+        yield "The home office allowance is 400 USD every 32 days. "
+        yield "Extra trailing sentence from original stream."
+
+    app.dependency_overrides[get_current_user] = lambda: mock_user
+    app.dependency_overrides[get_db] = lambda: mock_db
+    try:
+        with (
+            patch("app.api.v1.query.retriever_service.retrieve_hybrid", new_callable=AsyncMock, return_value=chunks),
+            patch("app.api.v1.query.ollama_service.generate_stream", side_effect=_bad_then_extra_stream),
+            patch(
+                "app.api.v1.query.ollama_service.generate",
+                new_callable=AsyncMock,
+                return_value="A home office allowance of 400 USD is provided once every three years.",
+            ),
+            patch("app.api.v1.query.record_audit_event", new_callable=AsyncMock),
+        ):
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post("/api/v1/query/stream", json={"query": "How often is the home office allowance provided?"})
+        assert resp.status_code == 200
+        body = resp.text
+        assert "three years" in body
+        assert "32 days" not in body
+        assert "Extra trailing sentence" not in body
     finally:
         app.dependency_overrides.clear()

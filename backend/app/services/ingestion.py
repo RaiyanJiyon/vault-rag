@@ -51,6 +51,30 @@ async def _mark_processing(document: Document, db: AsyncSession) -> None:
     await db.refresh(document)
 
 
+def _coalesce_segments(raw_segments: list[ExtractedSegment]) -> list[ExtractedSegment]:
+    """Merge consecutive non-empty segments sharing the same (page_number, section) for cohesive chunking."""
+    coalesced: list[ExtractedSegment] = []
+    for seg in raw_segments:
+        cleaned = seg.text.replace("\x00", "").strip()
+        if not cleaned:
+            continue
+        if coalesced and coalesced[-1].page_number == seg.page_number and coalesced[-1].section == seg.section:
+            coalesced[-1] = ExtractedSegment(
+                text=f"{coalesced[-1].text}\n\n{cleaned}",
+                page_number=seg.page_number,
+                section=seg.section,
+            )
+        else:
+            coalesced.append(
+                ExtractedSegment(
+                    text=cleaned,
+                    page_number=seg.page_number,
+                    section=seg.section,
+                )
+            )
+    return coalesced
+
+
 def _redact_segments(
     document_id: uuid.UUID,
     raw_segments: list[ExtractedSegment],
@@ -60,10 +84,8 @@ def _redact_segments(
     redacted_segments: list[ExtractedSegment] = []
     segment_logs: dict[int, list[RedactionLogEntry]] = {}
 
-    for seg in raw_segments:
-        clean_text = seg.text.replace("\x00", "").strip()
-        if not clean_text:
-            continue
+    for seg in _coalesce_segments(raw_segments):
+        clean_text = seg.text
 
         redacted_text, logs = redaction_engine.redact(text=clean_text, context=context)
 

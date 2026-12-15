@@ -220,3 +220,16 @@ def test_shorthand_salary_disciplinary_and_id_recognizers() -> None:
     assert "DL998877" not in redacted
     entity_types = {entry.entity_type for entry in logs}
     assert {"SALARY", "DISCIPLINARY_RECORD", "US_PASSPORT", "US_DRIVER_LICENSE"}.issubset(entity_types)
+
+
+def test_preserves_non_pii_budgets_effective_dates_and_office_locations() -> None:
+    engine = RedactionEngine()
+    ctx = DocumentRedactionContext(document_id=uuid.uuid4())
+    text = (
+        "The remote work equipment budget is $1,500 per employee. "
+        "This policy takes effect on January 15, 2026 for all London office staff."
+    )
+    redacted, _ = engine.redact(text=text, context=ctx)
+    assert "$1,500" in redacted
+    assert "January 15, 2026" in redacted
+    assert "London office" in redacted

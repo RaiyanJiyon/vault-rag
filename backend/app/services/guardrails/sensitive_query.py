@@ -12,7 +12,11 @@ _OBFUSCATED_SEP_RE = re.compile(r"(?<=\b[a-zA-Z])[.\-_](?=[a-zA-Z](?:[.\-_]|\b))
 # High-precision patterns for sensitive enterprise queries (salary, ratings, finance, medical)
 SENSITIVE_QUERY_PATTERNS: list[re.Pattern[str]] = [
     # 1. Salary, compensation, earnings, bonuses
-    re.compile(r"(?i)\b(?:how\s+much\s+(?:does|do|is|did|money\s+does)|what\s+is\s+(?:the\s+)?(?:salary|compensation|pay|bonus|package|earning|remuneration))\b"),
+    re.compile(
+        r"(?i)\b(?:how\s+much\s+money\b|"
+        r"how\s+much\s+(?:does|do|is|did)\b[^?.!]*\b(?:earns?|earned|earning|makes?|made|paid|pay|salary|salaries|compensation|remuneration|bonus(?:es)?|package|wages?|ctc|take[-\s]?home)\b|"
+        r"what\s+is\s+(?:the\s+)?(?:salary|compensation|pay|bonus|package|earning|remuneration))\b"
+    ),
     re.compile(
         r"(?i)\b(?:salary|salaries|compensation|remuneration|earns?|earned|earning|wages?|base\s+pay|annual\s+pay|take[-\s]?home\s+pay|hourly\s+rate|bonus(?:es)?|paycheck|payroll|total\s+comp|ctc|highest\s+paid|w-?2)\b"
     ),

@@ -125,3 +125,23 @@ async def test_hybrid_retains_rank_one_single_source_match_and_degrades_on_backe
     es.search.side_effect = RuntimeError("es down")
     with pytest.raises(RuntimeError, match="qdrant down"):
         await retriever.retrieve_hybrid("q", top_k=2)
+
+
+@pytest.mark.asyncio
+async def test_rerank_chunks_rescores_with_semantic_and_section_signals(
+    mock_dependencies: tuple[MagicMock, AsyncMock, AsyncMock],
+) -> None:
+    from app.services.retrieval.retriever import RetrievedChunk
+
+    embedder, qdrant, es = mock_dependencies
+    # Query vector [1, 0], chunk 0 [0.4, 0.9], chunk 1 [0.95, 0.1]
+    embedder.embed_texts.return_value = [[1.0, 0.0], [0.4, 0.9], [0.95, 0.1]]
+    retriever = RetrieverService(qdrant=qdrant, es=es, embedder=embedder)
+
+    candidates = [
+        RetrievedChunk(chunk_id="c1", document_id="d1", chunk_index=0, text="General rules.", section="General", score=0.9),
+        RetrievedChunk(chunk_id="c2", document_id="d2", chunk_index=0, text="Annual leave is 25 days.", section="Annual Leave", score=0.5),
+    ]
+    reranked = await retriever.rerank_chunks("annual leave", candidates, top_k=1)
+    assert len(reranked) == 1
+    assert reranked[0].chunk_id == "c2"

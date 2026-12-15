@@ -1,4 +1,5 @@
 import logging
+import re
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -85,6 +86,22 @@ async def resolve_authorized_documents(
     return authorized_chunks, doc_filename_map
 
 
+_FOLLOWUP_PRONOUN_RE = re.compile(r"\b(?:it|they|them|their|that|those|this|these|there)\b", re.IGNORECASE)
+
+
+def build_retrieval_query(query: str, history: list[tuple[str, str]] | None) -> str:
+    """Enrich short or pronoun-heavy follow-up queries with the previous user topic for retrieval."""
+    if not history:
+        return query
+    words = query.split()
+    if len(words) > 8 and not _FOLLOWUP_PRONOUN_RE.search(query):
+        return query
+    for role, content in reversed(history):
+        if role == "user" and content.strip():
+            return f"{content.strip()} {query}".strip()
+    return query
+
+
 class RAGPipeline:
     """Orchestrates sensitive query checks, RBAC-scoped hybrid retrieval, prompt generation, and LLM inference."""
 
@@ -103,6 +120,8 @@ class RAGPipeline:
         top_k: int = 5,
         strategy: RetrievalStrategy = "hybrid",
         allowed_departments: list[str] | None = None,
+        rerank: bool = False,
+        history: list[tuple[str, str]] | None = None,
     ) -> RAGResult:
         query_id = str(uuid.uuid4())
         start_time = time.perf_counter()
@@ -119,29 +138,33 @@ class RAGPipeline:
                 is_refusal=True,
                 refusal_reason=guard_result.refusal_reason,
                 sources=[],
-                retrieval_metadata={"strategy": strategy, "chunks_retrieved": 0},
+                retrieval_metadata={"strategy": strategy, "chunks_retrieved": 0, "reranked": False},
             )
 
         # 2. RBAC-scoped retrieval phase
+        retrieval_query = build_retrieval_query(query, history)
+        candidate_k = max(top_k * 3, 15) if rerank else top_k
         retrieval_start = time.perf_counter()
         if strategy == "semantic":
             raw_chunks = await self.retriever.retrieve_semantic(
-                query,
-                top_k=top_k,
+                retrieval_query,
+                top_k=candidate_k,
                 allowed_departments=allowed_departments,
             )
         elif strategy == "keyword":
             raw_chunks = await self.retriever.retrieve_keyword(
-                query,
-                top_k=top_k,
+                retrieval_query,
+                top_k=candidate_k,
                 allowed_departments=allowed_departments,
             )
         else:
             raw_chunks = await self.retriever.retrieve_hybrid(
-                query,
-                top_k=top_k,
+                retrieval_query,
+                top_k=candidate_k,
                 allowed_departments=allowed_departments,
             )
+        if rerank and raw_chunks:
+            raw_chunks = await self.retriever.rerank_chunks(retrieval_query, raw_chunks, top_k=top_k)
         retrieval_latency_ms = round((time.perf_counter() - retrieval_start) * 1000)
 
         # 3. Resolve authorized, active, indexed documents from DB
@@ -166,6 +189,7 @@ class RAGPipeline:
                 retrieval_metadata={
                     "strategy": strategy,
                     "chunks_retrieved": 0,
+                    "reranked": rerank,
                     "latency_ms": {
                         "retrieval": retrieval_latency_ms,
                         "llm_inference": 0,
@@ -190,7 +214,7 @@ class RAGPipeline:
         confidence = calculate_confidence_score(query=query, chunks=chunks)
 
         # 5. LLM Inference (S4-04) with quantity/placeholder grounding validation
-        prompt = build_rag_prompt(query=query, chunks=chunks)
+        prompt = build_rag_prompt(query=query, chunks=chunks, history=history)
         llm_start = time.perf_counter()
         answer = await generate_grounded_answer(
             generate=lambda p: self.llm.generate(prompt=p),
@@ -215,6 +239,7 @@ class RAGPipeline:
                 retrieval_metadata={
                     "strategy": strategy,
                     "chunks_retrieved": len(chunks),
+                    "reranked": rerank,
                     "latency_ms": {
                         "retrieval": retrieval_latency_ms,
                         "llm_inference": llm_latency_ms,
@@ -234,6 +259,7 @@ class RAGPipeline:
             retrieval_metadata={
                 "strategy": strategy,
                 "chunks_retrieved": len(chunks),
+                "reranked": rerank,
                 "latency_ms": {
                     "retrieval": retrieval_latency_ms,
                     "llm_inference": llm_latency_ms,

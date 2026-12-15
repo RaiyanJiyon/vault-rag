@@ -40,7 +40,7 @@ from app.services.rag.answer_validation import (
     generate_grounded_answer,
     strip_inline_source_references,
 )
-from app.services.rag.pipeline import INSUFFICIENT_CONTEXT_ANSWER, resolve_authorized_documents
+from app.services.rag.pipeline import INSUFFICIENT_CONTEXT_ANSWER, build_retrieval_query, resolve_authorized_documents
 from app.services.retrieval import retriever_service
 from app.services.retrieval.retriever import RetrievedChunk
 
@@ -159,17 +159,43 @@ async def _record_conversation_message(
         await db.flush()
 
 
+async def _load_conversation_history(
+    db: AsyncSession,
+    conversation_id: uuid.UUID,
+    *,
+    before_message: ConversationMessage | None = None,
+) -> list[tuple[str, str]]:
+    """Fetch up to 4 recent non-refusal prior turns in chronological order."""
+    conditions = [
+        ConversationMessage.conversation_id == conversation_id,
+        ConversationMessage.is_refusal.is_(False),
+    ]
+    if before_message is not None:
+        conditions.append(
+            tuple_(ConversationMessage.created_at, ConversationMessage.id) < tuple_(before_message.created_at, before_message.id)
+        )
+    stmt = (
+        select(ConversationMessage)
+        .where(*conditions)
+        .order_by(ConversationMessage.created_at.desc(), ConversationMessage.id.desc())
+        .limit(4)
+    )
+    rows = list((await db.execute(stmt)).scalars().all())
+    rows.reverse()
+    return [(msg.role, msg.content) for msg in rows]
+
+
 async def _prepare_conversation(
     payload: QueryRequest,
     current_user: CurrentUser,
     db: AsyncSession,
     allowed_departments: list[str] | None,
     is_sensitive: bool,
-) -> Conversation | None:
+) -> tuple[Conversation | None, list[tuple[str, str]]]:
     if payload.conversation_id is None:
         if payload.replace_message_id is not None:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="A conversation is required to edit a prompt")
-        return None
+        return None, []
     if current_user.role not in {"user", "hr_manager"}:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found")
 
@@ -208,6 +234,7 @@ async def _prepare_conversation(
         if latest_user_message is None or latest_user_message.id != target_message.id:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Only the latest prompt can be edited")
 
+        history = await _load_conversation_history(db, conversation.id, before_message=target_message)
         if conversation.title == _conversation_title(target_message.content):
             conversation.title = _conversation_title(safe_query)
         target_message.content = safe_query
@@ -219,8 +246,9 @@ async def _prepare_conversation(
             )
         )
         await db.flush()
-        return conversation
+        return conversation, history
 
+    history = await _load_conversation_history(db, conversation.id)
     if conversation.title == "New chat":
         conversation.title = _conversation_title(safe_query)
     await _record_conversation_message(
@@ -229,7 +257,7 @@ async def _prepare_conversation(
         _ConversationMessagePayload(role="user", content=safe_query),
         commit=False,
     )
-    return conversation
+    return conversation, history
 
 
 @router.post(
@@ -251,7 +279,7 @@ async def submit_query(
     # 1. Audit event: QUERY_SUBMITTED (redact raw query text when sensitive guard matches)
     pre_guard = sensitive_query_guard.evaluate(payload.query)
     logged_query = "[REDACTED_SENSITIVE_QUERY]" if pre_guard.is_sensitive else payload.query
-    conversation = await _prepare_conversation(payload, current_user, db, allowed_departments, pre_guard.is_sensitive)
+    conversation, history = await _prepare_conversation(payload, current_user, db, allowed_departments, pre_guard.is_sensitive)
     await record_audit_event(
         db=db,
         event_data=AuditEventData(
@@ -275,6 +303,8 @@ async def submit_query(
             top_k=payload.options.top_k,
             strategy=payload.options.retrieval_strategy,
             allowed_departments=allowed_departments,
+            rerank=payload.options.rerank,
+            history=history,
         )
     except httpx.TimeoutException as err:
         logger.warning("RAG pipeline timed out: %s", err)
@@ -364,6 +394,7 @@ class _StreamContext:
     current_user: CurrentUser
     db: AsyncSession
     conversation: Conversation | None
+    history: list[tuple[str, str]] = field(default_factory=list)
 
 
 async def _emit_stream_refusal(
@@ -447,14 +478,17 @@ async def _validate_stream_segment(
     chunks: list[RetrievedChunk],
     metadata_sent: bool,
     query_id: str,
-) -> tuple[str | None, bool]:
-    """Validate and clean a completed stream sentence before sending it to the client."""
+) -> tuple[str | None, bool, bool]:
+    """
+    Validate and clean a completed stream sentence before sending it to the client.
+    Returns (cleaned_text, leaked, replaced_full_answer).
+    """
     if contains_sensitive_leak(segment) or contains_redaction_placeholder(segment):
-        return None, True
+        return None, True, False
 
     cleaned = strip_inline_source_references(segment)
     if not cleaned:
-        return None, False
+        return None, False, False
 
     if find_unsupported_quantities(cleaned, chunks):
         if not metadata_sent:
@@ -465,12 +499,12 @@ async def _validate_stream_segment(
                 initial_answer=cleaned,
             )
             if contains_sensitive_leak(corrected) or contains_redaction_placeholder(corrected):
-                return None, True
-            return corrected, False
+                return None, True, False
+            return corrected, False, True
         logger.warning("Dropping stream segment with unsupported quantity for query %s", query_id)
-        return None, False
+        return None, False, False
 
-    return cleaned, False
+    return cleaned, False, False
 
 
 async def _stream_rag_answer(
@@ -480,15 +514,16 @@ async def _stream_rag_answer(
     confidence: int,
     metadata_event: str,
 ) -> AsyncIterator[str]:
-    prompt = build_rag_prompt(ctx.query, chunks)
+    prompt = build_rag_prompt(ctx.query, chunks, history=ctx.history)
     buffer = ""
     emitted_parts: list[str] = []
     metadata_sent = False
     leaked = False
+    replaced_full_answer = False
 
     async def _flush_segment(segment: str) -> AsyncIterator[str]:
-        nonlocal metadata_sent, leaked
-        cleaned, seg_leaked = await _validate_stream_segment(
+        nonlocal metadata_sent, leaked, replaced_full_answer
+        cleaned, seg_leaked, seg_replaced = await _validate_stream_segment(
             segment,
             prompt=prompt,
             chunks=chunks,
@@ -498,6 +533,8 @@ async def _stream_rag_answer(
         if seg_leaked:
             leaked = True
             return
+        if seg_replaced:
+            replaced_full_answer = True
         if not cleaned:
             return
         if not metadata_sent:
@@ -516,12 +553,12 @@ async def _stream_rag_answer(
             if completed:
                 async for sse_event in _flush_segment(completed):
                     yield sse_event
-                if leaked:
+                if leaked or replaced_full_answer:
                     break
-        if leaked:
+        if leaked or replaced_full_answer:
             break
 
-    if not leaked and buffer.strip():
+    if not leaked and not replaced_full_answer and buffer.strip():
         async for sse_event in _flush_segment(buffer.strip()):
             yield sse_event
 
@@ -592,7 +629,7 @@ async def submit_query_stream(
 
     pre_guard = sensitive_query_guard.evaluate(payload.query)
     logged_query = "[REDACTED_SENSITIVE_QUERY]" if pre_guard.is_sensitive else payload.query
-    conversation = await _prepare_conversation(payload, current_user, db, allowed_departments, pre_guard.is_sensitive)
+    conversation, history = await _prepare_conversation(payload, current_user, db, allowed_departments, pre_guard.is_sensitive)
 
     await record_audit_event(
         db=db,
@@ -620,6 +657,7 @@ async def submit_query_stream(
         current_user=current_user,
         db=db,
         conversation=conversation,
+        history=history,
     )
 
     async def event_generator() -> AsyncIterator[str]:
@@ -634,7 +672,11 @@ async def submit_query_stream(
             return
 
         try:
-            raw_chunks = await _retrieve_by_strategy(ctx.query, ctx.strategy, payload.options.top_k, allowed_departments)
+            retrieval_query = build_retrieval_query(ctx.query, ctx.history)
+            candidate_k = max(payload.options.top_k * 3, 15) if payload.options.rerank else payload.options.top_k
+            raw_chunks = await _retrieve_by_strategy(retrieval_query, ctx.strategy, candidate_k, allowed_departments)
+            if payload.options.rerank and raw_chunks:
+                raw_chunks = await retriever_service.rerank_chunks(retrieval_query, raw_chunks, top_k=payload.options.top_k)
             chunks, doc_filename_map = await resolve_authorized_documents(raw_chunks, db=db, allowed_departments=allowed_departments)
 
             sources_payload = [

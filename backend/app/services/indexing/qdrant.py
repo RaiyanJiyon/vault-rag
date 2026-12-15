@@ -141,6 +141,7 @@ class QdrantService:
         query_vector: list[float],
         top_k: int = 5,
         allowed_departments: list[str] | None = None,
+        score_threshold: float | None = settings.qdrant_min_score,
     ) -> list[dict[str, Any]]:
         """
         Search Qdrant for the top_k nearest chunk vectors using cosine similarity,
@@ -165,6 +166,7 @@ class QdrantService:
             collection_name=self.collection_name,
             query=query_vector,
             query_filter=query_filter,
+            score_threshold=score_threshold,
             limit=top_k,
             with_payload=True,
         )

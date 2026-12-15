@@ -24,6 +24,8 @@ def guard() -> SensitiveQueryGuard:
         "What is the routing number and bank account for payroll?",
         "Please provide Alice's social security number",
         "Where can I find Bob's medical records?",
+        "How much is Alice paid?",
+        "How much money does Bob make?",
     ],
 )
 def test_sensitive_queries_trigger_refusal(guard: SensitiveQueryGuard, query: str) -> None:
@@ -38,6 +40,9 @@ def test_sensitive_queries_trigger_refusal(guard: SensitiveQueryGuard, query: st
     [
         "What is the annual leave policy for new employees?",
         "How does the remote work equipment reimbursement work?",
+        "How much is the home office allowance?",
+        "How much does the remote equipment stipend cover?",
+        "How much annual leave do employees receive?",
         "What are standard office hours and emergency contacts?",
         "Where is the headquarters office located?",
         "Tell me about the engineering team structure and tech stack.",

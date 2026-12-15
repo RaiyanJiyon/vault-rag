@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import re
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -192,6 +193,52 @@ class RetrieverService:
             )
             for cid in relevant_chunk_ids[:top_k]
         ]
+
+    async def rerank_chunks(
+        self,
+        query: str,
+        chunks: list[RetrievedChunk],
+        top_k: int,
+    ) -> list[RetrievedChunk]:
+        """
+        Rescore candidate chunks locally by combining normalized dense cosine similarity,
+        exact query-term coverage, and section-title relevance without external model calls.
+        """
+        if not chunks or top_k <= 0:
+            return chunks[: max(0, top_k)]
+
+        texts = [query, *[c.text for c in chunks]]
+        vectors = await asyncio.to_thread(self.embedder.embed_texts, texts)
+        q_vec = vectors[0]
+        c_vecs = vectors[1:]
+
+        q_terms = {t for t in re.findall(r"[a-z0-9]{2,}", query.lower())}
+        rescored: list[tuple[float, RetrievedChunk]] = []
+
+        for chunk, vec in zip(chunks, c_vecs, strict=True):
+            cosine = sum(a * b for a, b in zip(q_vec, vec, strict=True))
+            haystack = f"{chunk.section or ''} {chunk.text}".lower()
+            c_terms = set(re.findall(r"[a-z0-9]{2,}", haystack))
+            lexical_ratio = (len(q_terms & c_terms) / len(q_terms)) if q_terms else 0.0
+            section_bonus = 0.1 if chunk.section and (q_terms & set(re.findall(r"[a-z0-9]{2,}", chunk.section.lower()))) else 0.0
+            combined = round((0.65 * max(0.0, cosine)) + (0.25 * lexical_ratio) + section_bonus, 5)
+            rescored.append(
+                (
+                    combined,
+                    RetrievedChunk(
+                        chunk_id=chunk.chunk_id,
+                        document_id=chunk.document_id,
+                        chunk_index=chunk.chunk_index,
+                        text=chunk.text,
+                        page_number=chunk.page_number,
+                        section=chunk.section,
+                        score=combined,
+                    ),
+                )
+            )
+
+        rescored.sort(key=lambda item: item[0], reverse=True)
+        return [item[1] for item in rescored[:top_k]]
 
 
 retriever_service = RetrieverService()

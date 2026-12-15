@@ -30,10 +30,16 @@ def _sanitize_untrusted_text(text: str) -> str:
     return cleaned.strip()
 
 
-def build_rag_prompt(query: str, chunks: list[RetrievedChunk], max_context_chars: int = MAX_CONTEXT_CHARS) -> str:
+def build_rag_prompt(
+    query: str,
+    chunks: list[RetrievedChunk],
+    max_context_chars: int = MAX_CONTEXT_CHARS,
+    history: list[tuple[str, str]] | None = None,
+) -> str:
     """
     Format system instructions, nonce-delimited retrieved context chunks (within a strict
-    context budget), and sanitized user query into an injection-resistant LLM prompt.
+    context budget), optional prior conversation turns, and sanitized user query into an
+    injection-resistant LLM prompt.
     """
     nonce = secrets.token_hex(4)
     open_tag = f"<context_{nonce}>"
@@ -64,6 +70,16 @@ def build_rag_prompt(query: str, chunks: list[RetrievedChunk], max_context_chars
 
         context_str = "\n\n".join(context_blocks)
 
+    history_block = ""
+    if history:
+        history_lines = [
+            f"{'Previous User' if role == 'user' else 'Previous Assistant'}: {_sanitize_untrusted_text(content)}"
+            for role, content in history[-4:]
+            if content.strip()
+        ]
+        if history_lines:
+            history_block = "\nConversation History:\n" + "\n".join(history_lines) + "\n"
+
     safe_query = _sanitize_untrusted_text(query)
 
     return f"""{SYSTEM_PROMPT}
@@ -71,6 +87,6 @@ def build_rag_prompt(query: str, chunks: list[RetrievedChunk], max_context_chars
 {open_tag}
 {context_str}
 {close_tag}
-
+{history_block}
 User Question: {safe_query}
 Answer:"""

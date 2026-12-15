@@ -15,7 +15,23 @@ _POLICY_DATE_CONTEXT = re.compile(
     r"\b(?:annual leave|sick leave|parental leave|bereavement leave|"
     r"carry(?:ing)? over|carried over|remote(?:ly)?|home office allowance|"
     r"core working hours|working hours|calendar year|per week|days per week|"
-    r"used by|next year)\b",
+    r"used by|next year|takes?\s+effect|effective(?:\s+date|\s+from)?|"
+    r"fiscal\s+year|probation|notice\s+period|rotate[sd]?)\b",
+    re.IGNORECASE,
+)
+_POLICY_BUDGET_CONTEXT = re.compile(
+    r"\b(?:equipment\s+budget|equipment\s+allowance|home\s+office\s+allowance|"
+    r"stipend|reimbursement|travel\s+budget|expense\s+limit|training\s+budget|"
+    r"deductible|storage\s+quota)\b",
+    re.IGNORECASE,
+)
+_COMPENSATION_CONTEXT = re.compile(
+    r"\b(?:salary|salaries|compensation|remuneration|earns?|base\s+pay|"
+    r"annual\s+pay|bonus(?:es)?|payroll|paycheck|payslip|wages?|ctc|total\s+comp)\b",
+    re.IGNORECASE,
+)
+_OFFICE_LOCATION_SUFFIX = re.compile(
+    r"^\s*(?:office|headquarters|hq|branch|campus|region|zone|datacenter|data\s+center)\b",
     re.IGNORECASE,
 )
 
@@ -81,11 +97,18 @@ class RedactionEngine:
         # language. Keep general date redaction active for unrelated personal dates.
         filtered_results: list[RecognizerResult] = []
         for result in results:
-            if result.entity_type == "DATE_TIME":
-                context_start = max(0, result.start - 60)
-                context_end = min(len(text), result.end + 60)
-                if _POLICY_DATE_CONTEXT.search(text[context_start:context_end]):
-                    continue
+            context_start = max(0, result.start - 60)
+            context_end = min(len(text), result.end + 60)
+            window = text[context_start:context_end]
+
+            if result.entity_type == "DATE_TIME" and _POLICY_DATE_CONTEXT.search(window):
+                continue
+
+            if result.entity_type == "SALARY" and _POLICY_BUDGET_CONTEXT.search(window) and not _COMPENSATION_CONTEXT.search(window):
+                continue
+
+            if result.entity_type == "LOCATION" and _OFFICE_LOCATION_SUFFIX.match(text[result.end : min(len(text), result.end + 25)]):
+                continue
 
             # Presidio's general PERSON NER can mistake policy headings for names.
             if result.entity_type == "PERSON" and text[result.start : result.end].strip().casefold() in _NON_PERSON_TERMS:

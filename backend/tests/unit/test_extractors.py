@@ -56,6 +56,26 @@ def test_docx_extractor(tmp_path: Path) -> None:
     assert segments[2].text == "Backups are encrypted."
 
 
+def test_docx_extractor_preserves_table_section_order(tmp_path: Path) -> None:
+    docx_file = tmp_path / "tables.docx"
+    doc = docx.Document()
+    doc.add_heading("Leave Policy", level=1)
+    table = doc.add_table(rows=2, cols=2)
+    table.cell(0, 0).text = "Type"
+    table.cell(0, 1).text = "Days"
+    table.cell(1, 0).text = "Annual"
+    table.cell(1, 1).text = "25"
+    doc.add_heading("Security Policy", level=1)
+    doc.add_paragraph("Use hardware keys.")
+    doc.save(str(docx_file))
+
+    segments = DOCXExtractor().extract(docx_file)
+    assert len(segments) == 2
+    assert segments[0].section == "Leave Policy"
+    assert "Type | Days\nAnnual | 25" in segments[0].text
+    assert segments[1].section == "Security Policy"
+
+
 def test_pdf_extractor(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     pdf_file = tmp_path / "handbook.pdf"
     pdf_file.write_bytes(b"%PDF-1.7 mock data")

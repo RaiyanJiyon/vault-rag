@@ -5,7 +5,7 @@ import pytest
 
 from app.services.rag.answer_validation import find_unsupported_quantities, strip_inline_source_references
 from app.services.rag.confidence import calculate_confidence_score
-from app.services.rag.pipeline import RAGPipeline
+from app.services.rag.pipeline import RAGPipeline, build_retrieval_query
 from app.services.rag.prompt import SYSTEM_PROMPT, build_rag_prompt
 from app.services.retrieval.retriever import RetrievedChunk
 
@@ -244,3 +244,29 @@ def test_answer_validation_handles_crlf_sentence_offsets_and_inline_citations() 
     cleaned = strip_inline_source_references(answer)
     assert cleaned == "Employees receive 15 days of annual leave.\nContractors receive 5 days of sick leave."
     assert find_unsupported_quantities(answer, chunks) == []
+
+
+def test_quantity_validation_accepts_bullets_and_paraphrases() -> None:
+    bullet_chunk = RetrievedChunk(chunk_id="b1", document_id="d1", chunk_index=0, text="Annual Leave:\n- 15 days", score=0.9)
+    assert find_unsupported_quantities("Employees receive 15 days of annual leave.", [bullet_chunk]) == []
+
+    paraphrase_chunk = RetrievedChunk(
+        chunk_id="p1",
+        document_id="d1",
+        chunk_index=0,
+        text="Full-time staff receive 25 days of paid vacation annually.",
+        score=0.9,
+    )
+    assert find_unsupported_quantities("You get 25 days off per year.", [paraphrase_chunk]) == []
+
+
+def test_followup_retrieval_query_and_plural_confidence() -> None:
+    history = [("user", "What is the parental leave policy?"), ("assistant", "Full-time employees get 16 weeks.")]
+    assert build_retrieval_query("What about contractors?", history) == "What is the parental leave policy? What about contractors?"
+
+    prompt = build_rag_prompt("What about contractors?", [], history=history)
+    assert "Conversation History:" in prompt
+    assert "Previous User: What is the parental leave policy?" in prompt
+
+    chunk = RetrievedChunk(chunk_id="c1", document_id="d1", chunk_index=0, text="Our company policy covers working hours.", score=0.9)
+    assert calculate_confidence_score("company policies work", [chunk]) == 100

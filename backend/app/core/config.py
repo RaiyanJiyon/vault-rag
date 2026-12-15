@@ -45,6 +45,7 @@ class Settings(BaseSettings):
     qdrant_host: str = "localhost"
     qdrant_port: int = Field(default=6333, ge=1, le=65535)
     qdrant_collection: str = "vaultrag_chunks"
+    qdrant_min_score: float = Field(default=0.20, ge=0.0, le=1.0)
 
     embedding_model: str = "all-MiniLM-L6-v2"
     embedding_dim: int = Field(default=384, gt=0)

@@ -138,23 +138,35 @@ STOP_WORDS: set[str] = {
 }
 
 
+def _normalize_confidence_token(token: str) -> str:
+    if len(token) > 5 and token.endswith("ies"):
+        return token[:-3] + "y"
+    if len(token) > 5 and token.endswith("ing"):
+        return token[:-3]
+    if len(token) > 4 and token.endswith("s") and not token.endswith("ss"):
+        return token[:-1]
+    return token
+
+
 def calculate_confidence_score(query: str, chunks: list[RetrievedChunk]) -> int:
     """
-    Calculate normalized confidence score (0-100%) based on exact word-token overlap
+    Calculate normalized confidence score (0-100%) based on normalized word-token overlap
     between deduplicated significant query terms and retrieved chunk tokens.
     """
     if not chunks:
         return 0
 
     query_tokens = _TOKEN_RE.findall(query.lower())
-    significant_tokens = {t for t in query_tokens if t not in STOP_WORDS}
+    significant_tokens = {_normalize_confidence_token(t) for t in query_tokens if t not in STOP_WORDS}
 
     if not significant_tokens:
         return 0
 
     chunk_tokens: set[str] = set()
     for chunk in chunks:
-        chunk_tokens.update(_TOKEN_RE.findall(chunk.text.lower()))
+        for tok in _TOKEN_RE.findall(chunk.text.lower()):
+            chunk_tokens.add(tok)
+            chunk_tokens.add(_normalize_confidence_token(tok))
 
     matches = sum(1 for token in significant_tokens if token in chunk_tokens)
     coverage_ratio = matches / len(significant_tokens)

@@ -172,21 +172,65 @@ def _quantities(text: str) -> list[_Quantity]:
     return quantities
 
 
-def _sentence_containing(text: str, start: int) -> str:
+_TERM_SYNONYMS: dict[str, str] = {
+    "staff": "employee",
+    "worker": "employee",
+    "workers": "employee",
+    "personnel": "employee",
+    "employees": "employee",
+    "vacation": "leave",
+    "pto": "leave",
+    "annually": "year",
+    "yearly": "year",
+    "annual": "year",
+    "years": "year",
+    "stipend": "allowance",
+    "reimbursement": "allowance",
+    "budget": "allowance",
+    "telecommute": "remote",
+    "remotely": "remote",
+}
+
+
+def _normalize_term(term: str) -> str:
+    mapped = _TERM_SYNONYMS.get(term, term)
+    if len(mapped) > 4 and mapped.endswith("ies"):
+        return mapped[:-3] + "y"
+    if len(mapped) > 4 and mapped.endswith("s") and not mapped.endswith("ss"):
+        return mapped[:-1]
+    return mapped
+
+
+def _sentence_span(text: str, start: int) -> tuple[int, str]:
     prev = 0
     for match in _SENTENCE_SPLIT_RE.finditer(text):
         if prev <= start <= match.start():
-            return text[prev : match.start()]
+            return prev, text[prev : match.start()]
         prev = match.end()
-    return text[prev:]
+    return prev, text[prev:]
 
 
-def _context_terms(text: str, start: int, end: int) -> set[str]:
-    sentence = _sentence_containing(text, start)
-    sentence = _QUANTITY_RE.sub(" ", sentence)
-    sentence = _CURRENCY_SYMBOL_RE.sub(" ", sentence)
-    terms = set(re.findall(r"[a-z]{3,}", sentence.casefold()))
-    return terms - _CONTEXT_STOP_WORDS
+def _sentence_containing(text: str, start: int) -> str:
+    _, sentence = _sentence_span(text, start)
+    return sentence
+
+
+def _extract_terms(fragment: str) -> set[str]:
+    cleaned = _QUANTITY_RE.sub(" ", fragment)
+    cleaned = _CURRENCY_SYMBOL_RE.sub(" ", cleaned)
+    raw_terms = set(re.findall(r"[a-z]{3,}", cleaned.casefold())) - _CONTEXT_STOP_WORDS
+    return {_normalize_term(term) for term in raw_terms}
+
+
+def _context_terms(text: str, start: int, end: int, *, include_heading_if_sparse: bool = False) -> set[str]:
+    span_start, sentence = _sentence_span(text, start)
+    terms = _extract_terms(sentence)
+    if include_heading_if_sparse and len(terms) <= 1 and span_start > 0:
+        preceding = text[:span_start].rstrip()
+        if preceding:
+            prev_line = preceding.splitlines()[-1]
+            terms |= _extract_terms(prev_line)
+    return terms
 
 
 def contains_redaction_placeholder(text: str) -> bool:
@@ -202,15 +246,29 @@ def find_unsupported_quantities(
     if contains_redaction_placeholder(answer):
         return ["redaction placeholder"]
 
-    source_quantities = [(chunk.text, quantity) for chunk in chunks for quantity in _quantities(chunk.text)]
+    source_quantities = [(chunk, quantity) for chunk in chunks for quantity in _quantities(chunk.text)]
     unsupported: list[str] = []
 
     for quantity in _quantities(answer):
         answer_terms = _context_terms(answer, quantity.start, quantity.end)
-        supported = any(
-            quantity.value == source_quantity.value and quantity.unit == source_quantity.unit and answer_terms & _context_terms(source_text, source_quantity.start, source_quantity.end)
-            for source_text, source_quantity in source_quantities
-        )
+        supported = False
+        for chunk, source_quantity in source_quantities:
+            if quantity.value != source_quantity.value or quantity.unit != source_quantity.unit:
+                continue
+            if not answer_terms:
+                supported = True
+                break
+            source_terms = _context_terms(
+                chunk.text,
+                source_quantity.start,
+                source_quantity.end,
+                include_heading_if_sparse=True,
+            )
+            if chunk.section and len(source_terms) <= 1:
+                source_terms |= _extract_terms(chunk.section)
+            if answer_terms & source_terms:
+                supported = True
+                break
         if not supported:
             original = answer[quantity.start : quantity.end]
             unsupported.append(original)
