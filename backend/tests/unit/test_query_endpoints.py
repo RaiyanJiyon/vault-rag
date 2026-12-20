@@ -412,3 +412,53 @@ async def test_streaming_emits_tokens_incrementally_and_holds_split_placeholder(
         assert "event: refusal" in resp.text
     finally:
         app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_streaming_cites_only_used_source_document(mock_user: User) -> None:
+    doc_used = str(uuid.uuid4())
+    doc_unused = str(uuid.uuid4())
+    chunks = [
+        RetrievedChunk(
+            chunk_id="c-used",
+            document_id=doc_used,
+            chunk_index=0,
+            text="USB storage devices are disabled on company laptops.",
+            section="2. IT Security Requirements",
+            score=0.92,
+        ),
+        RetrievedChunk(
+            chunk_id="c-unused",
+            document_id=doc_unused,
+            chunk_index=0,
+            text="Employees receive 25 days of paid annual leave.",
+            section="Annual Leave",
+            score=0.55,
+        ),
+    ]
+    mock_db = AsyncMock()
+    lookup_res = MagicMock()
+    lookup_res.all.return_value = [
+        (uuid.UUID(doc_used), "vaultrag_test_general.pdf"),
+        (uuid.UUID(doc_unused), "employee_handbook.txt"),
+    ]
+    mock_db.execute.return_value = lookup_res
+
+    async def _usb_stream(_prompt: str) -> AsyncIterator[str]:
+        yield "USB storage devices are disabled on company laptops."
+
+    app.dependency_overrides[get_current_user] = lambda: mock_user
+    app.dependency_overrides[get_db] = lambda: mock_db
+    try:
+        with (
+            patch("app.api.v1.query.retriever_service.retrieve_hybrid", new_callable=AsyncMock, return_value=chunks),
+            patch("app.api.v1.query.ollama_service.generate_stream", side_effect=_usb_stream),
+            patch("app.api.v1.query.record_audit_event", new_callable=AsyncMock),
+        ):
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post("/api/v1/query/stream", json={"query": "Can I use USB storage devices on my laptop?"})
+        assert resp.status_code == 200
+        assert "vaultrag_test_general.pdf" in resp.text
+        assert "employee_handbook.txt" not in resp.text
+    finally:
+        app.dependency_overrides.clear()

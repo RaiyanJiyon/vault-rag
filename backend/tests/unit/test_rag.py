@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from app.services.rag.answer_validation import find_unsupported_quantities, strip_inline_source_references
+from app.services.rag.answer_validation import find_unsupported_quantities, select_used_chunks, strip_inline_source_references
 from app.services.rag.confidence import calculate_confidence_score
 from app.services.rag.pipeline import RAGPipeline, build_retrieval_query
 from app.services.rag.prompt import SYSTEM_PROMPT, build_rag_prompt
@@ -270,3 +270,41 @@ def test_followup_retrieval_query_and_plural_confidence() -> None:
 
     chunk = RetrievedChunk(chunk_id="c1", document_id="d1", chunk_index=0, text="Our company policy covers working hours.", score=0.9)
     assert calculate_confidence_score("company policies work", [chunk]) == 100
+
+
+def test_select_used_chunks_excludes_unused_candidate_documents() -> None:
+    chunks = [
+        RetrievedChunk(
+            chunk_id="c_general",
+            document_id="doc-general",
+            chunk_index=0,
+            text="Passwords must be at least 14 characters long and MFA is mandatory.",
+            section="2. IT Security Requirements",
+            score=0.9,
+        ),
+        RetrievedChunk(
+            chunk_id="c_handbook",
+            document_id="doc-handbook",
+            chunk_index=0,
+            text="Employees receive 25 days of paid annual leave per calendar year.",
+            section="Annual Leave",
+            score=0.6,
+        ),
+        RetrievedChunk(
+            chunk_id="c_small",
+            document_id="doc-small",
+            chunk_index=0,
+            text="Welcome to the company onboarding portal.",
+            section="Introduction",
+            score=0.5,
+        ),
+    ]
+    used = select_used_chunks("Passwords must be at least 14 characters long.", chunks)
+    assert [c.document_id for c in used] == ["doc-general"]
+    assert select_used_chunks("I cannot find sufficient information in the available documents to answer this question.", chunks) == []
+
+
+def test_strip_inline_source_references_cleans_excerpt_labels_and_pipe_artifacts() -> None:
+    raw = "According to | Page 1, Section 2. IT Security Requirements, passwords must be at least 14 characters long. (Excerpt 1)"
+    cleaned = strip_inline_source_references(raw)
+    assert cleaned == "According to Page 1, Section 2. IT Security Requirements, passwords must be at least 14 characters long."

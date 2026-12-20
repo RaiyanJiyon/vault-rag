@@ -38,6 +38,7 @@ from app.services.rag.answer_validation import (
     contains_redaction_placeholder,
     find_unsupported_quantities,
     generate_grounded_answer,
+    select_used_chunks,
     strip_inline_source_references,
 )
 from app.services.rag.pipeline import INSUFFICIENT_CONTEXT_ANSWER, build_retrieval_query, resolve_authorized_documents
@@ -566,10 +567,9 @@ async def _stream_rag_answer(
     ctx: _StreamContext,
     chunks: list[RetrievedChunk],
     sources_payload: list[dict[str, Any]],
-    confidence: int,
-    metadata_event: str,
 ) -> AsyncIterator[str]:
     prompt = build_rag_prompt(ctx.query, chunks, history=ctx.history)
+    initial_meta = json.dumps({"query_id": ctx.query_id, "sources": [], "confidence_score": None, "is_refusal": False})
     emitted_parts: list[str] = []
     metadata_sent = False
     leaked = False
@@ -580,7 +580,7 @@ async def _stream_rag_answer(
             break
         if not metadata_sent:
             metadata_sent = True
-            yield f"event: metadata\ndata: {metadata_event}\n\n"
+            yield f"event: metadata\ndata: {initial_meta}\n\n"
         emitted_parts.append(cleaned)
         yield f"event: token\ndata: {json.dumps({'token': cleaned})}\n\n"
 
@@ -614,16 +614,28 @@ async def _stream_rag_answer(
         full_answer = corrected
         if not metadata_sent:
             metadata_sent = True
-            yield f"event: metadata\ndata: {metadata_event}\n\n"
+            yield f"event: metadata\ndata: {initial_meta}\n\n"
         yield f"event: replace\ndata: {json.dumps({'query_id': ctx.query_id, 'answer': full_answer})}\n\n"
 
     if not full_answer:
-        if not metadata_sent:
-            yield f"event: metadata\ndata: {metadata_event}\n\n"
         full_answer = INSUFFICIENT_CONTEXT_ANSWER
         yield f"event: token\ndata: {json.dumps({'token': full_answer})}\n\n"
 
-    total_latency_ms = await _record_stream_success(ctx, full_answer, sources_payload, confidence)
+    used_chunks = select_used_chunks(full_answer, chunks)
+    used_ids = {c.chunk_id for c in used_chunks}
+    used_sources = [src for ch, src in zip(chunks, sources_payload, strict=True) if ch.chunk_id in used_ids]
+    final_confidence = calculate_confidence_score(ctx.query, used_chunks) if used_chunks else 0
+    final_meta = json.dumps(
+        {
+            "query_id": ctx.query_id,
+            "sources": used_sources,
+            "confidence_score": final_confidence,
+            "is_refusal": False,
+        }
+    )
+    yield f"event: metadata\ndata: {final_meta}\n\n"
+
+    total_latency_ms = await _record_stream_success(ctx, full_answer, used_sources, final_confidence)
     yield f"event: done\ndata: {json.dumps({'finish_reason': 'stop', 'latency_ms': total_latency_ms})}\n\n"
 
 
@@ -707,22 +719,13 @@ async def submit_query_stream(
                 }
                 for c in chunks
             ]
-            confidence = calculate_confidence_score(ctx.query, chunks)
-            metadata_event = json.dumps(
-                {
-                    "query_id": query_id,
-                    "sources": sources_payload,
-                    "confidence_score": confidence,
-                    "is_refusal": False,
-                }
-            )
-
             if not chunks:
+                metadata_event = json.dumps({"query_id": query_id, "sources": [], "confidence_score": 0, "is_refusal": False})
                 async for sse_event in _emit_insufficient_context(ctx, metadata_event):
                     yield sse_event
                 return
 
-            async for sse_event in _stream_rag_answer(ctx, chunks, sources_payload, confidence, metadata_event):
+            async for sse_event in _stream_rag_answer(ctx, chunks, sources_payload):
                 yield sse_event
         except Exception as err:
             logger.exception("Streaming RAG error for query %s: %s", query_id, err)

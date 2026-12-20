@@ -56,17 +56,38 @@ _QUANTITY_RE = re.compile(
 _CURRENCY_SYMBOL_RE = re.compile(r"(?<![\w.])(?P<symbol>\$|€|£)\s*(?P<number>\d+(?:,\d{3})*(?:\.\d+)?)\b")
 _PLACEHOLDER_RE = re.compile(r"<[A-Z][A-Z0-9_]*_\d+>")
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9])|[\r\n]+")
-_SOURCE_REFERENCE_RE = re.compile(r"\bSource\s+\[\d+\]", re.IGNORECASE)
+_SOURCE_REFERENCE_RE = re.compile(r"\b(?:Source\s+\[\d+\]|Excerpt\s+\d+\b)", re.IGNORECASE)
 _PURE_SOURCE_SENTENCE_RE = re.compile(
     r"^\s*(?:(?:supported\s+by|see|according\s+to|from|per|referenced\s+in)\s+)?"
-    r"[\[(]*Source\s+\[\d+\](?:\s*(?:,|and)\s*Source\s+\[\d+\])*[\])]*\.?\s*$",
+    r"[\[(]*(?:Source\s+\[\d+\]|Excerpt\s+\d+)(?:\s*(?:,|and)\s*(?:Source\s+\[\d+\]|Excerpt\s+\d+))*[\])]*\.?\s*$",
     re.IGNORECASE,
 )
 _INLINE_SOURCE_RE = re.compile(
-    r"\s*[\[(]*(?:(?:see|supported\s+by|per|from)\s+)?Source\s+\[\d+\]"
-    r"(?:\s*(?:,|and)\s*Source\s+\[\d+\])*[\])]*",
+    r"\s*[\[(]*(?:(?:see|supported\s+by|per|from)\s+)?(?:Source\s+\[\d+\]|Excerpt\s+\d+)"
+    r"(?:\s*(?:,|and)\s*(?:Source\s+\[\d+\]|Excerpt\s+\d+))*[\])]*",
     re.IGNORECASE,
 )
+_DANGLING_PIPE_RE = re.compile(r"(?i)(?:\baccording\s+to\s*|\bfrom\s*)?\|\s*(?=(?:page|section)\b)", re.IGNORECASE)
+_ATTRIBUTION_META_WORDS = {
+    "according",
+    "excerpt",
+    "excerpts",
+    "provided",
+    "document",
+    "documents",
+    "section",
+    "page",
+    "source",
+    "sources",
+    "context",
+    "cannot",
+    "find",
+    "sufficient",
+    "information",
+    "available",
+    "answer",
+    "question",
+}
 _CONTEXT_STOP_WORDS = {
     "a",
     "an",
@@ -277,7 +298,7 @@ def find_unsupported_quantities(
 
 
 def strip_inline_source_references(answer: str) -> str:
-    """Remove inline `Source [N]` citations while preserving answer sentences."""
+    """Remove inline `Source [N]` / `Excerpt N` citations and pipe artifacts while preserving answer prose."""
     kept_lines: list[str] = []
     for line in answer.splitlines():
         sentences = re.split(r"(?<=[.!?])\s+(?=[A-Z0-9])", line)
@@ -286,12 +307,78 @@ def strip_inline_source_references(answer: str) -> str:
             if _PURE_SOURCE_SENTENCE_RE.match(sentence):
                 continue
             cleaned = _INLINE_SOURCE_RE.sub("", sentence) if _SOURCE_REFERENCE_RE.search(sentence) else sentence
+            cleaned = _DANGLING_PIPE_RE.sub("According to ", cleaned)
+            cleaned = re.sub(r"\s+\|\s+", " ", cleaned)
             cleaned = re.sub(r"\s+([.,;!?])", r"\1", cleaned).strip()
             if cleaned:
                 kept.append(cleaned)
         if kept:
             kept_lines.append(" ".join(kept))
     return "\n".join(kept_lines).strip()
+
+
+def _grounding_tokens(text: str) -> set[str]:
+    cleaned = _QUANTITY_RE.sub(" ", text)
+    cleaned = _CURRENCY_SYMBOL_RE.sub(" ", cleaned)
+    raw = set(re.findall(r"[a-z0-9]{2,}", cleaned.casefold()))
+    tokens = raw - _CONTEXT_STOP_WORDS - _ATTRIBUTION_META_WORDS
+    return {_normalize_term(t) for t in tokens}
+
+
+def select_used_chunks(
+    answer: str,
+    chunks: list[RetrievedChunk],
+) -> list[RetrievedChunk]:
+    """
+    Identify the retrieved chunk(s) that actually ground the generated answer so unused
+    candidate documents are excluded from citations.
+    """
+    stripped = answer.strip()
+    if not chunks or not stripped or stripped == INSUFFICIENT_CONTEXT_ANSWER:
+        return []
+
+    chunk_profiles: list[tuple[RetrievedChunk, set[str], set[tuple[str, str]], set[str]]] = []
+    for chunk in chunks:
+        combined = f"{chunk.section or ''} {chunk.text}"
+        c_tokens = _grounding_tokens(combined)
+        c_quants = {(q.value, q.unit) for q in _quantities(chunk.text)}
+        c_nums = set(re.findall(r"\b\d+(?:\.\d+)?\b", chunk.text))
+        chunk_profiles.append((chunk, c_tokens, c_quants, c_nums))
+
+    sentences = [s.strip() for s in _SENTENCE_SPLIT_RE.split(stripped) if s.strip()] or [stripped]
+    selected_ids: set[str] = set()
+
+    for sentence in sentences:
+        s_tokens = _grounding_tokens(sentence)
+        s_quants = {(q.value, q.unit) for q in _quantities(sentence)}
+        s_nums = set(re.findall(r"\b\d+(?:\.\d+)?\b", sentence))
+        if not s_tokens and not s_quants and not s_nums:
+            continue
+
+        scored: list[tuple[float, int, str]] = []
+        sent_lower = sentence.casefold()
+        for chunk, c_tokens, c_quants, c_nums in chunk_profiles:
+            overlap = len(s_tokens & c_tokens)
+            quant_hits = len(s_quants & c_quants) + len(s_nums & c_nums)
+            section_bonus = 0.25 if chunk.section and chunk.section.casefold() in sent_lower else 0.0
+            if overlap == 0 and quant_hits == 0 and section_bonus == 0.0:
+                continue
+            coverage = overlap / max(1, len(s_tokens))
+            score = coverage + (0.35 * quant_hits) + section_bonus
+            scored.append((score, overlap, chunk.chunk_id))
+
+        if not scored:
+            continue
+        best_score = max(item[0] for item in scored)
+        min_overlap = 1 if len(s_tokens) <= 2 else 2
+        for score, overlap, chunk_id in scored:
+            if score >= best_score * 0.85 and (overlap >= min_overlap or score >= 0.35):
+                selected_ids.add(chunk_id)
+
+    if not selected_ids:
+        return [chunks[0]]
+
+    return [chunk for chunk in chunks if chunk.chunk_id in selected_ids]
 
 
 async def generate_grounded_answer(

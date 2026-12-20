@@ -164,7 +164,8 @@ def calculate_confidence_score(query: str, chunks: list[RetrievedChunk]) -> int:
 
     chunk_tokens: set[str] = set()
     for chunk in chunks:
-        for tok in _TOKEN_RE.findall(chunk.text.lower()):
+        combined = f"{chunk.section or ''} {chunk.text}"
+        for tok in _TOKEN_RE.findall(combined.lower()):
             chunk_tokens.add(tok)
             chunk_tokens.add(_normalize_confidence_token(tok))
 

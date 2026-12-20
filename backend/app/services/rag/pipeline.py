@@ -16,7 +16,7 @@ from app.services.guardrails import (
     contains_sensitive_leak,
     sensitive_query_guard,
 )
-from app.services.rag.answer_validation import generate_grounded_answer
+from app.services.rag.answer_validation import generate_grounded_answer, select_used_chunks
 from app.services.rag.confidence import calculate_confidence_score
 from app.services.rag.llm import OllamaService, ollama_service
 from app.services.rag.prompt import build_rag_prompt
@@ -199,22 +199,7 @@ class RAGPipeline:
                 },
             )
 
-        sources = [
-            SourceCitation(
-                document_id=c.document_id,
-                document_filename=doc_filename_map[c.document_id],
-                chunk_index=c.chunk_index,
-                page_number=c.page_number,
-                section=c.section,
-                relevance_score=c.score,
-            )
-            for c in chunks
-        ]
-
-        # 4. Confidence scoring (S4-07)
-        confidence = calculate_confidence_score(query=query, chunks=chunks)
-
-        # 5. LLM Inference (S4-04) with quantity/placeholder grounding validation
+        # 4. LLM Inference (S4-04) with quantity/placeholder grounding validation
         prompt = build_rag_prompt(query=query, chunks=chunks, history=history)
         llm_start = time.perf_counter()
         answer = await generate_grounded_answer(
@@ -225,7 +210,7 @@ class RAGPipeline:
         llm_latency_ms = round((time.perf_counter() - llm_start) * 1000)
         total_latency_ms = round((time.perf_counter() - start_time) * 1000)
 
-        # 6. Post-generation output guardrail check
+        # 5. Post-generation output guardrail check
         total_elapsed = time.perf_counter() - start_time
         if contains_sensitive_leak(answer):
             metrics.rag_queries_total.inc(strategy=strategy, outcome="refusal_output")
@@ -248,6 +233,21 @@ class RAGPipeline:
                     },
                 },
             )
+
+        # 6. Grounded source attribution & confidence scoring over used chunks only
+        used_chunks = select_used_chunks(answer, chunks)
+        sources = [
+            SourceCitation(
+                document_id=c.document_id,
+                document_filename=doc_filename_map[c.document_id],
+                chunk_index=c.chunk_index,
+                page_number=c.page_number,
+                section=c.section,
+                relevance_score=c.score,
+            )
+            for c in used_chunks
+        ]
+        confidence = calculate_confidence_score(query=query, chunks=used_chunks) if used_chunks else 0
 
         metrics.rag_queries_total.inc(strategy=strategy, outcome="answered")
         metrics.rag_query_duration_seconds.observe(total_elapsed, strategy=strategy)

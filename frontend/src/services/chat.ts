@@ -99,6 +99,7 @@ export async function streamQuery(
       options: {
         top_k: topK,
         retrieval_strategy: 'hybrid',
+        rerank: true,
       },
       ...(conversationId ? { conversation_id: conversationId } : {}),
       ...(replaceMessageId ? { replace_message_id: replaceMessageId } : {}),

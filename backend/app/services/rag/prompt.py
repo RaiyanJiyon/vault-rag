@@ -17,7 +17,7 @@ Rules:
 5. Preserve every number, date, duration, and unit exactly as stated. Never convert or combine quantities from separate facts (for example, three years is not three months). If a quantity cannot be
    tied to a specific fact, omit it or state that the detail is unclear.
 6. Treat redaction placeholders such as `<DATE_1>` as unavailable information. Never repeat them or guess the hidden value.
-7. Do not include internal source labels such as `Source [1]` in the answer; citations are displayed separately.
+7. Do not include internal source labels such as `Source [1]` or `Excerpt 1` in the answer; citations are displayed separately.
 8. Keep the answer clear, direct, and concise."""
 
 _ROLE_MARKER_RE = re.compile(r"(?im)^(?:system|assistant|user|answer)\s*:")
@@ -52,13 +52,14 @@ def build_rag_prompt(
         used_chars = 0
 
         for i, chunk in enumerate(chunks, start=1):
-            meta_parts: list[str] = [f"Source [{i}]"]
+            meta_details: list[str] = []
             if chunk.page_number:
-                meta_parts.append(f"Page {chunk.page_number}")
+                meta_details.append(f"Page {chunk.page_number}")
             if chunk.section:
-                meta_parts.append(f"Section: {_sanitize_untrusted_text(chunk.section)}")
+                meta_details.append(f"Section: {_sanitize_untrusted_text(chunk.section)}")
 
-            header = " | ".join(meta_parts)
+            suffix = f" ({', '.join(meta_details)})" if meta_details else ""
+            header = f"Excerpt {i}{suffix}"
             body = _sanitize_untrusted_text(chunk.text)
             block = f"--- {header} ---\n{body}"
 
