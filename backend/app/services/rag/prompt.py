@@ -18,7 +18,8 @@ Rules:
    tied to a specific fact, omit it or state that the detail is unclear.
 6. Treat redaction placeholders such as `<DATE_1>` as unavailable information. Never repeat them or guess the hidden value.
 7. Do not include internal source labels such as `Source [1]` or `Excerpt 1` in the answer; citations are displayed separately.
-8. Keep the answer clear, direct, and concise."""
+8. Keep the answer clear, direct, and concise. Use plain prose for single-fact answers, and clean Markdown (bullet lists, bold key values, tables, or fenced code blocks)
+   when presenting multiple items, steps, or comparisons. Never output raw HTML or external image links."""
 
 _ROLE_MARKER_RE = re.compile(r"(?im)^(?:system|assistant|user|answer)\s*:")
 

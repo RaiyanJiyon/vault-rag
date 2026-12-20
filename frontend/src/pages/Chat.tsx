@@ -16,6 +16,7 @@ import {
   fetchConversation,
 } from '../services/conversations';
 import { CitationsPanel } from '../components/CitationsPanel';
+import { MarkdownMessage } from '../components/MarkdownMessage';
 import { Badge } from '../components/ui/badge';
 import {
   InputGroup,
@@ -453,19 +454,24 @@ export function Chat() {
                         </div>
                       )}
                       <div className="chat-message-text">
-                        {msg.content ||
-                          (msg.isStreaming ? (
-                            <span
-                              className="chat-typing"
-                              aria-label="Generating response"
-                            >
-                              <i />
-                              <i />
-                              <i />
-                            </span>
+                        {msg.content ? (
+                          msg.role === 'assistant' && !msg.isRefusal ? (
+                            <MarkdownMessage content={msg.content} />
                           ) : (
-                            ''
-                          ))}
+                            msg.content
+                          )
+                        ) : msg.isStreaming ? (
+                          <span
+                            className="chat-typing"
+                            aria-label="Generating response"
+                          >
+                            <i />
+                            <i />
+                            <i />
+                          </span>
+                        ) : (
+                          ''
+                        )}
                       </div>
                       {msg.role === 'assistant' &&
                         !msg.isStreaming &&

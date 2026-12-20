@@ -308,3 +308,19 @@ def test_strip_inline_source_references_cleans_excerpt_labels_and_pipe_artifacts
     raw = "According to | Page 1, Section 2. IT Security Requirements, passwords must be at least 14 characters long. (Excerpt 1)"
     cleaned = strip_inline_source_references(raw)
     assert cleaned == "According to Page 1, Section 2. IT Security Requirements, passwords must be at least 14 characters long."
+
+
+def test_markdown_formatted_answer_preserves_grounding_and_source_attribution() -> None:
+    chunks = [
+        RetrievedChunk(
+            chunk_id="c_sec",
+            document_id="doc-sec",
+            chunk_index=0,
+            text="Passwords must be at least 14 characters long. MFA is mandatory. Employees get 15 days of annual leave.",
+            section="IT Security",
+            score=0.9,
+        )
+    ]
+    md_answer = "- Passwords: at least **14 characters**\n- Annual leave: **15 days**"
+    assert find_unsupported_quantities(md_answer, chunks) == []
+    assert [c.document_id for c in select_used_chunks(md_answer, chunks)] == ["doc-sec"]
