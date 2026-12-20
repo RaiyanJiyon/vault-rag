@@ -105,4 +105,20 @@ describe('streamQuery SSE client', () => {
     ).resolves.toBeUndefined();
     expect(onError).not.toHaveBeenCalled();
   });
+
+  it('handles event: replace by invoking onReplace with corrected answer', async () => {
+    const stream = makeSseStream([
+      'event: token\ndata: {"token": "Initial"}\n\n',
+      'event: replace\ndata: {"query_id": "q1", "answer": "Grounded answer."}\n\n',
+      'event: done\ndata: {"finish_reason": "stop", "latency_ms": 120}\n\n',
+    ]);
+    fetchMock.mockResolvedValueOnce(new Response(stream, { status: 200 }));
+
+    const replacements: string[] = [];
+    await streamQuery('Test replace', {
+      onReplace: (data) => replacements.push(data.answer),
+    });
+
+    expect(replacements).toEqual(['Grounded answer.']);
+  });
 });

@@ -128,7 +128,22 @@ async def _record_stream_response(
     await db.commit()
 
 
-_STREAM_SENTENCE_BREAK_RE = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9])|[\r\n]+")
+_STREAM_HOLD_RE = re.compile(
+    r"(?i)"
+    r"<[A-Z0-9_]*$|"
+    r"[\[(]\s*(?:s(?:o(?:u(?:r(?:c(?:e)?)?)?)?|u(?:p(?:p(?:o(?:r(?:t(?:e(?:d)?)?)?)?)?)?)?|e(?:e)?)?|p(?:e(?:r)?)?|f(?:r(?:o(?:m)?)?)?)?$|"
+    r"[\[(]\s*(?:(?:supported\s+by|see|per|from)\s+)?source(?:\s+\[?\d*\]?)?$|"
+    r"\bsource(?:\s+\[?\d*)?$|"
+    r"\b(?:account|acct|routing)[^.\n]{0,30}$|"
+    r"\b\d{1,3}(?:-\d{0,2}(?:-\d{0,4})?)?$|"
+    r"\b\d{4,17}$"
+)
+
+
+def _find_stream_hold_index(text: str) -> int | None:
+    """Return buffer index from which to hold potential PII, placeholders, or `Source [N]` tags."""
+    match = _STREAM_HOLD_RE.search(text)
+    return match.start() if match else None
 
 
 async def _record_conversation_message(
@@ -464,114 +479,30 @@ async def _emit_insufficient_context(
     yield f"event: done\ndata: {json.dumps({'finish_reason': 'stop', 'latency_ms': total_latency_ms})}\n\n"
 
 
-async def _validate_stream_segment(
-    segment: str,
-    *,
-    prompt: str,
-    chunks: list[RetrievedChunk],
-    metadata_sent: bool,
-    query_id: str,
-) -> tuple[str | None, bool, bool]:
-    """
-    Validate and clean a completed stream sentence before sending it to the client.
-    Returns (cleaned_text, leaked, replaced_full_answer).
-    """
-    if contains_sensitive_leak(segment) or contains_redaction_placeholder(segment):
-        return None, True, False
-
-    cleaned = strip_inline_source_references(segment)
-    if not cleaned:
-        return None, False, False
-
-    if find_unsupported_quantities(cleaned, chunks):
-        if not metadata_sent:
-            corrected = await generate_grounded_answer(
-                generate=lambda p: ollama_service.generate(prompt=p),
-                prompt=prompt,
-                chunks=chunks,
-                initial_answer=cleaned,
-            )
-            if contains_sensitive_leak(corrected) or contains_redaction_placeholder(corrected):
-                return None, True, False
-            return corrected, False, True
-        logger.warning("Dropping stream segment with unsupported quantity for query %s", query_id)
-        return None, False, False
-
-    return cleaned, False, False
+def _split_stream_pending(pending: str) -> tuple[str, str]:
+    """Split safe prefix from any incomplete PII, placeholder, or `Source [N]` tail."""
+    hold_idx = _find_stream_hold_index(pending)
+    if hold_idx is None:
+        return pending, ""
+    if hold_idx > 0:
+        return pending[:hold_idx], pending[hold_idx:]
+    return "", pending
 
 
-async def _stream_rag_answer(
+def _sanitize_stream_text(text: str) -> tuple[str, bool]:
+    """Check for leaks/placeholders and strip inline `Source [N]` labels."""
+    if contains_sensitive_leak(text) or contains_redaction_placeholder(text):
+        return "", True
+    cleaned = strip_inline_source_references(text) if "source" in text.lower() else text
+    return cleaned, False
+
+
+async def _record_stream_success(
     ctx: _StreamContext,
-    chunks: list[RetrievedChunk],
+    full_answer: str,
     sources_payload: list[dict[str, Any]],
     confidence: int,
-    metadata_event: str,
-) -> AsyncIterator[str]:
-    prompt = build_rag_prompt(ctx.query, chunks, history=ctx.history)
-    buffer = ""
-    emitted_parts: list[str] = []
-    metadata_sent = False
-    leaked = False
-    replaced_full_answer = False
-
-    async def _flush_segment(segment: str) -> AsyncIterator[str]:
-        nonlocal metadata_sent, leaked, replaced_full_answer
-        cleaned, seg_leaked, seg_replaced = await _validate_stream_segment(
-            segment,
-            prompt=prompt,
-            chunks=chunks,
-            metadata_sent=metadata_sent,
-            query_id=ctx.query_id,
-        )
-        if seg_leaked:
-            leaked = True
-            return
-        if seg_replaced:
-            replaced_full_answer = True
-        if not cleaned:
-            return
-        if not metadata_sent:
-            metadata_sent = True
-            yield f"event: metadata\ndata: {metadata_event}\n\n"
-        prefix = " " if emitted_parts and not emitted_parts[-1].endswith((" ", "\n")) else ""
-        out_text = f"{prefix}{cleaned}"
-        emitted_parts.append(out_text)
-        yield f"event: token\ndata: {json.dumps({'token': out_text})}\n\n"
-
-    async for token in ollama_service.generate_stream(prompt):
-        buffer += token
-        while match := _STREAM_SENTENCE_BREAK_RE.search(buffer):
-            completed = buffer[: match.start()].strip()
-            buffer = buffer[match.end() :]
-            if completed:
-                async for sse_event in _flush_segment(completed):
-                    yield sse_event
-                if leaked or replaced_full_answer:
-                    break
-        if leaked or replaced_full_answer:
-            break
-
-    if not leaked and not replaced_full_answer and buffer.strip():
-        async for sse_event in _flush_segment(buffer.strip()):
-            yield sse_event
-
-    full_answer = "".join(emitted_parts).strip()
-    if leaked or contains_sensitive_leak(full_answer):
-        async for sse_event in _emit_stream_refusal(
-            ctx,
-            answer=DEFAULT_REFUSAL_MESSAGE,
-            refusal_reason=REFUSAL_REASON_SENSITIVE,
-            outcome="refusal_output",
-        ):
-            yield sse_event
-        return
-
-    if not full_answer:
-        if not metadata_sent:
-            yield f"event: metadata\ndata: {metadata_event}\n\n"
-        full_answer = INSUFFICIENT_CONTEXT_ANSWER
-        yield f"event: token\ndata: {json.dumps({'token': full_answer})}\n\n"
-
+) -> int:
     elapsed = time.perf_counter() - ctx.start_time
     total_latency_ms = round(elapsed * 1000)
     metrics.rag_queries_total.inc(strategy=ctx.strategy, outcome="answered")
@@ -600,6 +531,99 @@ async def _stream_rag_answer(
             latency_ms=total_latency_ms,
         ),
     )
+    return total_latency_ms
+
+
+async def _iter_safe_stream_tokens(prompt: str) -> AsyncIterator[tuple[str, bool]]:
+    """Yield `(safe_text, leaked)` pairs token-by-token using a rolling PII/placeholder lookahead."""
+    pending = ""
+    async for token in ollama_service.generate_stream(prompt):
+        pending += token
+        if contains_sensitive_leak(pending) or contains_redaction_placeholder(pending):
+            yield "", True
+            return
+
+        safe_chunk, pending = _split_stream_pending(pending)
+        if not safe_chunk:
+            continue
+        cleaned, chunk_leaked = _sanitize_stream_text(safe_chunk)
+        if chunk_leaked:
+            yield "", True
+            return
+        if cleaned:
+            yield cleaned, False
+
+    if pending:
+        cleaned, tail_leaked = _sanitize_stream_text(pending)
+        if tail_leaked:
+            yield "", True
+            return
+        if cleaned:
+            yield cleaned, False
+
+
+async def _stream_rag_answer(
+    ctx: _StreamContext,
+    chunks: list[RetrievedChunk],
+    sources_payload: list[dict[str, Any]],
+    confidence: int,
+    metadata_event: str,
+) -> AsyncIterator[str]:
+    prompt = build_rag_prompt(ctx.query, chunks, history=ctx.history)
+    emitted_parts: list[str] = []
+    metadata_sent = False
+    leaked = False
+
+    async for cleaned, chunk_leaked in _iter_safe_stream_tokens(prompt):
+        if chunk_leaked:
+            leaked = True
+            break
+        if not metadata_sent:
+            metadata_sent = True
+            yield f"event: metadata\ndata: {metadata_event}\n\n"
+        emitted_parts.append(cleaned)
+        yield f"event: token\ndata: {json.dumps({'token': cleaned})}\n\n"
+
+    full_answer = "".join(emitted_parts).strip()
+    if leaked or contains_sensitive_leak(full_answer) or contains_redaction_placeholder(full_answer):
+        async for sse_event in _emit_stream_refusal(
+            ctx,
+            answer=DEFAULT_REFUSAL_MESSAGE,
+            refusal_reason=REFUSAL_REASON_SENSITIVE,
+            outcome="refusal_output",
+        ):
+            yield sse_event
+        return
+
+    if full_answer and find_unsupported_quantities(full_answer, chunks):
+        corrected = await generate_grounded_answer(
+            generate=lambda p: ollama_service.generate(prompt=p),
+            prompt=prompt,
+            chunks=chunks,
+            initial_answer=full_answer,
+        )
+        if contains_sensitive_leak(corrected) or contains_redaction_placeholder(corrected):
+            async for sse_event in _emit_stream_refusal(
+                ctx,
+                answer=DEFAULT_REFUSAL_MESSAGE,
+                refusal_reason=REFUSAL_REASON_SENSITIVE,
+                outcome="refusal_output",
+            ):
+                yield sse_event
+            return
+        full_answer = corrected
+        if not metadata_sent:
+            metadata_sent = True
+            yield f"event: metadata\ndata: {metadata_event}\n\n"
+        yield f"event: replace\ndata: {json.dumps({'query_id': ctx.query_id, 'answer': full_answer})}\n\n"
+
+    if not full_answer:
+        if not metadata_sent:
+            yield f"event: metadata\ndata: {metadata_event}\n\n"
+        full_answer = INSUFFICIENT_CONTEXT_ANSWER
+        yield f"event: token\ndata: {json.dumps({'token': full_answer})}\n\n"
+
+    total_latency_ms = await _record_stream_success(ctx, full_answer, sources_payload, confidence)
     yield f"event: done\ndata: {json.dumps({'finish_reason': 'stop', 'latency_ms': total_latency_ms})}\n\n"
 
 

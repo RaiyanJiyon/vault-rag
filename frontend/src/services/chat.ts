@@ -12,6 +12,7 @@ interface StreamCallbacks {
     confidence_score: number | null;
   }) => void;
   onToken?: (token: string) => void;
+  onReplace?: (data: { query_id: string; answer: string }) => void;
   onRefusal?: (data: {
     query_id: string;
     answer: string;
@@ -55,6 +56,10 @@ function processSseBlock(block: string, callbacks: StreamCallbacks): void {
     );
   } else if (eventType === 'token' && typeof parsed.token === 'string') {
     callbacks.onToken?.(parsed.token);
+  } else if (eventType === 'replace' && typeof parsed.answer === 'string') {
+    callbacks.onReplace?.(
+      parsed as unknown as { query_id: string; answer: string }
+    );
   } else if (eventType === 'refusal' && typeof parsed.answer === 'string') {
     callbacks.onRefusal?.(
       parsed as unknown as {

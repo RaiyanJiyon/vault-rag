@@ -351,8 +351,64 @@ async def test_streaming_retry_does_not_append_remaining_uncorrected_stream(mock
                 resp = await client.post("/api/v1/query/stream", json={"query": "How often is the home office allowance provided?"})
         assert resp.status_code == 200
         body = resp.text
-        assert "three years" in body
-        assert "32 days" not in body
-        assert "Extra trailing sentence" not in body
+        assert "event: replace" in body
+        assert "A home office allowance of 400 USD is provided once every three years." in body
+    finally:
+        app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_streaming_emits_tokens_incrementally_and_holds_split_placeholder(mock_user: User) -> None:
+    doc_id = str(uuid.uuid4())
+    chunks = [
+        RetrievedChunk(
+            chunk_id="c1",
+            document_id=doc_id,
+            chunk_index=0,
+            text="Employees receive 15 days of annual leave.",
+            score=0.9,
+        )
+    ]
+    mock_db = AsyncMock()
+    lookup_res = MagicMock()
+    lookup_res.all.return_value = [(uuid.UUID(doc_id), "handbook.pdf")]
+    mock_db.execute.return_value = lookup_res
+
+    async def _incremental_stream(_prompt: str) -> AsyncIterator[str]:
+        for tok in ["Employees ", "receive ", "15 ", "days ", "of ", "annual ", "leave."]:
+            yield tok
+
+    app.dependency_overrides[get_current_user] = lambda: mock_user
+    app.dependency_overrides[get_db] = lambda: mock_db
+    try:
+        with (
+            patch("app.api.v1.query.retriever_service.retrieve_hybrid", new_callable=AsyncMock, return_value=chunks),
+            patch("app.api.v1.query.ollama_service.generate_stream", side_effect=_incremental_stream),
+            patch("app.api.v1.query.record_audit_event", new_callable=AsyncMock),
+        ):
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post("/api/v1/query/stream", json={"query": "How much annual leave?"})
+        assert resp.status_code == 200
+        assert resp.text.count("event: token") >= 5
+    finally:
+        app.dependency_overrides.clear()
+
+    async def _split_placeholder_stream(_prompt: str) -> AsyncIterator[str]:
+        for tok in ["Contact ", "<PER", "SON_1>", "."]:
+            yield tok
+
+    app.dependency_overrides[get_current_user] = lambda: mock_user
+    app.dependency_overrides[get_db] = lambda: mock_db
+    try:
+        with (
+            patch("app.api.v1.query.retriever_service.retrieve_hybrid", new_callable=AsyncMock, return_value=chunks),
+            patch("app.api.v1.query.ollama_service.generate_stream", side_effect=_split_placeholder_stream),
+            patch("app.api.v1.query.record_audit_event", new_callable=AsyncMock),
+        ):
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post("/api/v1/query/stream", json={"query": "Who should I contact?"})
+        assert resp.status_code == 200
+        assert "<PERSON_1>" not in resp.text
+        assert "event: refusal" in resp.text
     finally:
         app.dependency_overrides.clear()

@@ -206,6 +206,15 @@ export function Chat() {
               )
             );
           },
+          onReplace: (replacement) => {
+            setMessages((prev) =>
+              prev.map((msg) =>
+                msg.id === assistantMsgId
+                  ? { ...msg, content: replacement.answer }
+                  : msg
+              )
+            );
+          },
           onRefusal: (refusal) => {
             setMessages((prev) =>
               prev.map((msg) =>
