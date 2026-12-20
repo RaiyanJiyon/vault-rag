@@ -113,10 +113,11 @@ class RAGPipeline:
         self.retriever = retriever
         self.llm = llm
 
-    async def execute(
+    async def execute(  # noqa: PLR0913
         self,
         query: str,
         db: AsyncSession,
+        *,
         top_k: int = 5,
         strategy: RetrievalStrategy = "hybrid",
         allowed_departments: list[str] | None = None,

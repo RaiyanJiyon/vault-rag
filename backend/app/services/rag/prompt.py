@@ -72,11 +72,7 @@ def build_rag_prompt(
 
     history_block = ""
     if history:
-        history_lines = [
-            f"{'Previous User' if role == 'user' else 'Previous Assistant'}: {_sanitize_untrusted_text(content)}"
-            for role, content in history[-4:]
-            if content.strip()
-        ]
+        history_lines = [f"{'Previous User' if role == 'user' else 'Previous Assistant'}: {_sanitize_untrusted_text(content)}" for role, content in history[-4:] if content.strip()]
         if history_lines:
             history_block = "\nConversation History:\n" + "\n".join(history_lines) + "\n"
 

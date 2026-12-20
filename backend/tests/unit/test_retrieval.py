@@ -2,7 +2,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from app.services.retrieval.retriever import RetrieverService
+from app.services.retrieval.retriever import RetrievedChunk, RetrieverService
 
 
 @pytest.fixture
@@ -131,8 +131,6 @@ async def test_hybrid_retains_rank_one_single_source_match_and_degrades_on_backe
 async def test_rerank_chunks_rescores_with_semantic_and_section_signals(
     mock_dependencies: tuple[MagicMock, AsyncMock, AsyncMock],
 ) -> None:
-    from app.services.retrieval.retriever import RetrievedChunk
-
     embedder, qdrant, es = mock_dependencies
     # Query vector [1, 0], chunk 0 [0.4, 0.9], chunk 1 [0.95, 0.1]
     embedder.embed_texts.return_value = [[1.0, 0.0], [0.4, 0.9], [0.95, 0.1]]

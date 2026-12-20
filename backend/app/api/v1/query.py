@@ -171,15 +171,8 @@ async def _load_conversation_history(
         ConversationMessage.is_refusal.is_(False),
     ]
     if before_message is not None:
-        conditions.append(
-            tuple_(ConversationMessage.created_at, ConversationMessage.id) < tuple_(before_message.created_at, before_message.id)
-        )
-    stmt = (
-        select(ConversationMessage)
-        .where(*conditions)
-        .order_by(ConversationMessage.created_at.desc(), ConversationMessage.id.desc())
-        .limit(4)
-    )
+        conditions.append(tuple_(ConversationMessage.created_at, ConversationMessage.id) < tuple_(before_message.created_at, before_message.id))
+    stmt = select(ConversationMessage).where(*conditions).order_by(ConversationMessage.created_at.desc(), ConversationMessage.id.desc()).limit(4)
     rows = list((await db.execute(stmt)).scalars().all())
     rows.reverse()
     return [(msg.role, msg.content) for msg in rows]
